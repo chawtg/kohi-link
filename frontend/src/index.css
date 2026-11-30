@@ -47,3 +47,14 @@ form button {
   justify-self: start;
   padding: 0.5rem 1rem;
 }
+
+nav {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+nav button {
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+}
