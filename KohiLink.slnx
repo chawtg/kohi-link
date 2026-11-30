@@ -9,5 +9,6 @@
     <Project Path="tests/KohiLink.Api.IntegrationTests/KohiLink.Api.IntegrationTests.csproj" />
     <Project Path="tests/KohiLink.Application.UnitTests/KohiLink.Application.UnitTests.csproj" />
     <Project Path="tests/KohiLink.Domain.UnitTests/KohiLink.Domain.UnitTests.csproj" />
+    <Project Path="tests/KohiLink.Infrastructure.UnitTests/KohiLink.Infrastructure.UnitTests.csproj" />
   </Folder>
 </Solution>
