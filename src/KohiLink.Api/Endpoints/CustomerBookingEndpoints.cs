@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using KohiLink.Application.Bookings;
+using KohiLink.Domain.Bookings;
 using KohiLink.Infrastructure.Identity;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,11 +15,35 @@ public sealed record CreateBookingRequest(
     IReadOnlyList<BookingItemInput>? Items);
 
 public sealed record CreateBookingResponse(string Reference, string Status);
+public sealed record CustomerBookingResponse(
+    string Reference,
+    DateOnly PickupDate,
+    string Slot,
+    string Status);
 
 public static class CustomerBookingEndpoints
 {
     public static IEndpointRouteBuilder MapCustomerBookings(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/bookings", async (
+            ClaimsPrincipal user,
+            ListCustomerBookingsHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            var bookings = await handler.HandleAsync(
+                user.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+                cancellationToken);
+
+            return Results.Ok(bookings.Select(booking => new CustomerBookingResponse(
+                booking.Reference,
+                booking.PickupDate,
+                booking.Slot,
+                booking.Status == BookingStatus.EnRoute ? "En route" : booking.Status.ToString())));
+        })
+        .RequireAuthorization(IdentityPolicies.CustomerOnly)
+        .WithName("ListCustomerBookings")
+        .WithTags("Bookings");
+
         endpoints.MapPost("/api/bookings", async (
             CreateBookingRequest request,
             ClaimsPrincipal user,

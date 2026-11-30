@@ -184,7 +184,7 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
   }
 
   return (
-    <section aria-labelledby="booking-heading">
+    <section id="book-a-pickup" aria-labelledby="booking-heading">
       <h2 id="booking-heading">Book a pickup</h2>
       <p>
         Address lookup by <a href="https://openrouteservice.org/">openrouteservice</a>;
