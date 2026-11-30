@@ -19,8 +19,11 @@ function roleHome(role: string) {
 
 export default function App() {
   const [role, setRole] = useState<string | null>(null)
+  const [sessionChecked, setSessionChecked] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
-  const [view, setView] = useState<'sign-in' | 'register'>('sign-in')
+  const [view, setView] = useState<'sign-in' | 'register'>(
+    window.location.pathname === '/register' ? 'register' : 'sign-in',
+  )
 
   useEffect(() => {
     let active = true
@@ -31,10 +34,35 @@ export default function App() {
         if (active) setRole(session.role)
       })
       .catch(() => undefined)
+      .finally(() => {
+        if (active) setSessionChecked(true)
+      })
     return () => {
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    const publicPaths = ['/sign-in', '/register']
+    if (sessionChecked && !role && !publicPaths.includes(window.location.pathname)) {
+      window.history.replaceState(null, '', '/sign-in')
+    }
+  }, [role, sessionChecked])
+
+  useEffect(() => {
+    function syncViewWithPath() {
+      setView(window.location.pathname === '/register' ? 'register' : 'sign-in')
+    }
+
+    window.addEventListener('popstate', syncViewWithPath)
+    return () => window.removeEventListener('popstate', syncViewWithPath)
+  }, [])
+
+  function navigateToView(nextView: 'sign-in' | 'register') {
+    const path = nextView === 'register' ? '/register' : '/sign-in'
+    window.history.pushState(null, '', path)
+    setView(nextView)
+  }
 
   async function signOut() {
     setSigningOut(true)
@@ -45,6 +73,7 @@ export default function App() {
       })
     } finally {
       setRole(null)
+      window.history.replaceState(null, '', '/sign-in')
       setView('sign-in')
       setSigningOut(false)
     }
@@ -74,8 +103,8 @@ export default function App() {
         ))}
       </ul>
       <nav aria-label="Account actions">
-        <button type="button" onClick={() => setView('sign-in')}>Sign in</button>
-        <button type="button" onClick={() => setView('register')}>Create account</button>
+        <button type="button" onClick={() => navigateToView('sign-in')}>Sign in</button>
+        <button type="button" onClick={() => navigateToView('register')}>Create account</button>
       </nav>
       {view === 'sign-in'
         ? <SignInForm apiBaseUrl={apiBaseUrl} onSignedIn={setRole} />

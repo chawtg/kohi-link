@@ -1,6 +1,10 @@
 using KohiLink.Application.Accounts;
 using KohiLink.Infrastructure.Identity;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,10 +47,65 @@ public static class DependencyInjection
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddIdentityCookies();
-        services.AddAuthorization();
+        services.ConfigureApplicationCookie(options =>
+        {
+            options.Events.OnRedirectToLogin = context =>
+            {
+                if (!context.Request.Path.StartsWithSegments("/api"))
+                {
+                    context.Response.Redirect(context.RedirectUri);
+                    return Task.CompletedTask;
+                }
+
+                return WriteAuthorizationProblemAsync(
+                    context,
+                    StatusCodes.Status401Unauthorized,
+                    "Authentication is required.");
+            };
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                if (!context.Request.Path.StartsWithSegments("/api"))
+                {
+                    context.Response.Redirect(context.RedirectUri);
+                    return Task.CompletedTask;
+                }
+
+                return WriteAuthorizationProblemAsync(
+                    context,
+                    StatusCodes.Status403Forbidden,
+                    "You are not authorised to access this resource.");
+            };
+        });
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(
+                IdentityPolicies.CustomerOnly,
+                policy => policy.RequireRole(IdentityRoles.Customer));
+            options.AddPolicy(
+                IdentityPolicies.DriverOnly,
+                policy => policy.RequireRole(IdentityRoles.Driver));
+            options.AddPolicy(
+                IdentityPolicies.CoordinatorOnly,
+                policy => policy.RequireRole(IdentityRoles.Coordinator));
+        });
 
         services.AddScoped<ICustomerRegistrationStore, IdentityCustomerRegistrationStore>();
         services.AddScoped<ISignInStore, IdentitySignInStore>();
         return services;
+    }
+
+    private static Task WriteAuthorizationProblemAsync(
+        RedirectContext<CookieAuthenticationOptions> context,
+        int statusCode,
+        string detail)
+    {
+        context.Response.StatusCode = statusCode;
+        return context.Response.WriteAsJsonAsync(
+            new ProblemDetails
+            {
+                Status = statusCode,
+                Title = "Not authorised",
+                Detail = detail
+            });
     }
 }

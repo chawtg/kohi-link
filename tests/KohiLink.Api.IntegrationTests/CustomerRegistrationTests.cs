@@ -76,6 +76,18 @@ public sealed class CustomerRegistrationTests : IClassFixture<CustomerRegistrati
         Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("email", out _));
     }
 
+    [Fact]
+    public async Task ProtectedApi_AnonymousRequest_ReturnsNotAuthorisedProblem()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/auth/me");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("Not authorised", body.RootElement.GetProperty("title").GetString());
+    }
+
     private static RegisterCustomerRequest ValidRequest =>
         new("Anna Example", "anna@example.com", "+64210000000", "password8");
 
