@@ -5,6 +5,7 @@ using KohiLink.Infrastructure;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddScoped<RegisterCustomerHandler>();
+builder.Services.AddScoped<SignInHandler>();
 builder.Services.AddKohiLinkInfrastructure(builder.Configuration);
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
@@ -13,8 +14,11 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 var app = builder.Build();
 
 app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
 app.MapCustomerRegistration();
+app.MapSignIn();
 
 if (!app.Environment.IsEnvironment("Testing"))
 {

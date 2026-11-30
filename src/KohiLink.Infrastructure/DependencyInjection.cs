@@ -27,6 +27,9 @@ public static class DependencyInjection
         services.AddIdentityCore<KohiLinkIdentityUser>(options =>
             {
                 options.User.RequireUniqueEmail = true;
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
                 options.Password.RequiredLength = CustomerPasswordPolicy.MinimumLength;
                 options.Password.RequiredUniqueChars = 0;
                 options.Password.RequireDigit = false;
@@ -35,9 +38,15 @@ public static class DependencyInjection
                 options.Password.RequireNonAlphanumeric = false;
             })
             .AddRoles<IdentityRole>()
-            .AddEntityFrameworkStores<KohiLinkIdentityDbContext>();
+            .AddEntityFrameworkStores<KohiLinkIdentityDbContext>()
+            .AddSignInManager();
+
+        services.AddAuthentication(IdentityConstants.ApplicationScheme)
+            .AddIdentityCookies();
+        services.AddAuthorization();
 
         services.AddScoped<ICustomerRegistrationStore, IdentityCustomerRegistrationStore>();
+        services.AddScoped<ISignInStore, IdentitySignInStore>();
         return services;
     }
 }
