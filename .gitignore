@@ -1,10 +1,35 @@
 # .NET
 bin/
 obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.trx
+coverage/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+*.log
+
+# Environment files and secrets (never commit these)
+.env
+.env.*
+!.env.example
+appsettings.Secrets.json
 
 # Editors and operating systems
+.idea/
+.vscode/
 .DS_Store
+Thumbs.db
 
-# Project Documentation
+# Raw API responses saved by the spikes
+spike_results/
+
+# Documentation
 docs/
+
 
