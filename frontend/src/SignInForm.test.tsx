@@ -42,6 +42,7 @@ describe('SignInForm', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith('Customer'))
+    await waitFor(() =>
+      expect(onSignedIn).toHaveBeenCalledWith('Customer', false, 'anna@example.com'))
   })
 })

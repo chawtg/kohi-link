@@ -23,6 +23,21 @@ public sealed class SignInHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_ValidTemporaryCredentials_RequiresPasswordChange()
+    {
+        var handler = new SignInHandler(
+            new RecordingSignInStore(SignInStoreResult.PasswordChangeRequired, "Driver"));
+
+        var result = await handler.HandleAsync(
+            new SignInCommand("sam@example.com", "temp1234"),
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.MustChangePassword);
+        Assert.Equal("Driver", result.Role);
+    }
+
+    [Fact]
     public async Task HandleAsync_InvalidCredentials_ReturnsGenericError()
     {
         var handler = new SignInHandler(

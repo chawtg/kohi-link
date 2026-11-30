@@ -5,6 +5,9 @@ using KohiLink.Infrastructure;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddScoped<RegisterCustomerHandler>();
+builder.Services.AddScoped<CreateDriverHandler>();
+builder.Services.AddScoped<ListDriversHandler>();
+builder.Services.AddScoped<ChangeTemporaryPasswordHandler>();
 builder.Services.AddScoped<SignInHandler>();
 builder.Services.AddKohiLinkInfrastructure(builder.Configuration);
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -18,6 +21,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
 app.MapCustomerRegistration();
+app.MapDriverAccounts();
+app.MapTemporaryPasswordChange();
 app.MapSignIn();
 
 if (!app.Environment.IsEnvironment("Testing"))

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import ChangeTemporaryPasswordForm from './ChangeTemporaryPasswordForm'
+import DriverManagement from './DriverManagement'
 import RegistrationForm from './RegistrationForm'
 import SignInForm from './SignInForm'
 
@@ -21,6 +23,9 @@ export default function App() {
   const [role, setRole] = useState<string | null>(null)
   const [sessionChecked, setSessionChecked] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [mustChangePassword, setMustChangePassword] = useState(false)
+  const [pendingEmail, setPendingEmail] = useState('')
+  const [passwordChanged, setPasswordChanged] = useState(false)
   const [view, setView] = useState<'sign-in' | 'register'>(
     window.location.pathname === '/register' ? 'register' : 'sign-in',
   )
@@ -79,11 +84,30 @@ export default function App() {
     }
   }
 
+  if (mustChangePassword) {
+    return (
+      <main>
+        <h1>KohiLink</h1>
+        <ChangeTemporaryPasswordForm
+          apiBaseUrl={apiBaseUrl}
+          email={pendingEmail}
+          onCompleted={() => {
+            setMustChangePassword(false)
+            setPasswordChanged(true)
+            window.history.replaceState(null, '', '/sign-in')
+            setView('sign-in')
+          }}
+        />
+      </main>
+    )
+  }
+
   if (role) {
     return (
       <main>
         <h1>KohiLink</h1>
         <h2>{roleHome(role)}</h2>
+        {role === 'Coordinator' && <DriverManagement apiBaseUrl={apiBaseUrl} />}
         <button disabled={signingOut} type="button" onClick={signOut}>
           {signingOut ? 'Signing out…' : 'Sign out'}
         </button>
@@ -106,8 +130,27 @@ export default function App() {
         <button type="button" onClick={() => navigateToView('sign-in')}>Sign in</button>
         <button type="button" onClick={() => navigateToView('register')}>Create account</button>
       </nav>
+      {passwordChanged && (
+        <p className="form-success" role="status">
+          Password changed. Sign in with your new password.
+        </p>
+      )}
       {view === 'sign-in'
-        ? <SignInForm apiBaseUrl={apiBaseUrl} onSignedIn={setRole} />
+        ? (
+          <SignInForm
+            apiBaseUrl={apiBaseUrl}
+            onSignedIn={(signedInRole, needsPasswordChange, email) => {
+              setPasswordChanged(false)
+              if (needsPasswordChange) {
+                setPendingEmail(email)
+                setMustChangePassword(true)
+                window.history.replaceState(null, '', '/change-password')
+                return
+              }
+              setRole(signedInRole)
+            }}
+          />
+        )
         : <RegistrationForm />}
     </main>
   )

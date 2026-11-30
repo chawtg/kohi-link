@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace KohiLink.Api.Endpoints;
 
 public sealed record SignInRequest(string Email, string Password);
-public sealed record SignInResponse(string Role);
+public sealed record SignInResponse(string Role, bool MustChangePassword = false);
 
 public static class SignInEndpoints
 {
@@ -33,7 +33,7 @@ public static class SignInEndpoints
                     statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            return Results.Ok(new SignInResponse(result.Role!));
+            return Results.Ok(new SignInResponse(result.Role!, result.MustChangePassword));
         })
         .WithName("SignIn")
         .WithTags("Accounts");

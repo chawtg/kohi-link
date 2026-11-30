@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 
 type SignInFormProps = {
   apiBaseUrl: string
-  onSignedIn: (role: string) => void
+  onSignedIn: (role: string, mustChangePassword: boolean, email: string) => void
 }
 
 export default function SignInForm({ apiBaseUrl, onSignedIn }: SignInFormProps) {
@@ -25,8 +25,8 @@ export default function SignInForm({ apiBaseUrl, onSignedIn }: SignInFormProps) 
       })
 
       if (response.ok) {
-        const session = await response.json() as { role: string }
-        onSignedIn(session.role)
+        const session = await response.json() as { role: string; mustChangePassword?: boolean }
+        onSignedIn(session.role, session.mustChangePassword ?? false, email)
         return
       }
 

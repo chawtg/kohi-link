@@ -18,6 +18,22 @@ public sealed class IdentitySignInStore(
             return SignInStoreResult.InvalidCredentials;
         }
 
+        if (user.MustChangePassword)
+        {
+            var temporaryPasswordResult = await signInManager.CheckPasswordSignInAsync(
+                user,
+                command.Password,
+                lockoutOnFailure: true);
+            if (temporaryPasswordResult.Succeeded)
+            {
+                return SignInStoreResult.PasswordChangeRequired;
+            }
+
+            return temporaryPasswordResult.IsLockedOut
+                ? SignInStoreResult.LockedOut
+                : SignInStoreResult.InvalidCredentials;
+        }
+
         var signInResult = await signInManager.PasswordSignInAsync(
             user,
             command.Password,

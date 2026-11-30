@@ -5,6 +5,7 @@ public sealed record SignInCommand(string Email, string Password);
 public enum SignInStoreResult
 {
     Success,
+    PasswordChangeRequired,
     InvalidCredentials,
     LockedOut
 }
@@ -13,19 +14,23 @@ public sealed record SignInResult(
     bool Succeeded,
     bool IsLockedOut,
     string? Role,
+    bool MustChangePassword,
     IReadOnlyDictionary<string, string[]> Errors)
 {
     public static SignInResult Success(string role) =>
-        new(true, false, role, new Dictionary<string, string[]>());
+        new(true, false, role, false, new Dictionary<string, string[]>());
+
+    public static SignInResult PasswordChangeRequired(string role) =>
+        new(true, false, role, true, new Dictionary<string, string[]>());
 
     public static SignInResult InvalidCredentials() =>
-        new(false, false, null, new Dictionary<string, string[]>
+        new(false, false, null, false, new Dictionary<string, string[]>
         {
             [""] = ["Email or password is incorrect"]
         });
 
     public static SignInResult LockedOut() =>
-        new(false, true, null, new Dictionary<string, string[]>
+        new(false, true, null, false, new Dictionary<string, string[]>
         {
             [""] = ["Email or password is incorrect"]
         });
@@ -63,6 +68,9 @@ public sealed class SignInHandler(ISignInStore signInStore)
         return storeResult switch
         {
             SignInStoreResult.Success => SignInResult.Success(
+                await signInStore.GetRoleAsync(command with { Email = email }, cancellationToken)
+                ?? throw new InvalidOperationException("A signed-in account must have exactly one role.")),
+            SignInStoreResult.PasswordChangeRequired => SignInResult.PasswordChangeRequired(
                 await signInStore.GetRoleAsync(command with { Email = email }, cancellationToken)
                 ?? throw new InvalidOperationException("A signed-in account must have exactly one role.")),
             SignInStoreResult.InvalidCredentials => SignInResult.InvalidCredentials(),
