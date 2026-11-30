@@ -73,4 +73,13 @@ describe('App', () => {
       expect.objectContaining({ method: 'POST' }),
     )
   })
+
+  it('shows the booking form to a signed-in customer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      Response.json({ role: 'Customer' }),
+    ))
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Book a pickup' })).toBeInTheDocument()
+  })
 })

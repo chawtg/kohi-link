@@ -1,0 +1,197 @@
+using System.Net;
+using KohiLink.Application.Bookings;
+using KohiLink.Infrastructure.Bookings;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace KohiLink.Infrastructure.UnitTests.Bookings;
+
+public sealed class OpenRouteServiceGeocoderTests
+{
+    [Fact]
+    public async Task LocateAsync_ChoosesAucklandMatchAndUsesConfiguredAuthentication()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.OK, """
+            {
+              "features": [
+                {
+                  "properties": { "country_a": "NZ", "region": "Wellington", "locality": "Wellington" },
+                  "geometry": { "coordinates": [174.7772, -41.2889] }
+                },
+                {
+                  "properties": { "country_a": "NZ", "region": "Auckland", "locality": "Auckland Central" },
+                  "geometry": { "coordinates": [174.7633, -36.8485] }
+                }
+              ]
+            }
+            """);
+        var geocoder = CreateGeocoder(handler);
+
+        var result = await geocoder.LocateAsync(
+            "12 Queen Street, Auckland",
+            "Auckland",
+            CancellationToken.None);
+
+        Assert.Equal(AddressLookupStatus.Found, result.Status);
+        Assert.Equal("Auckland Central", result.Address?.Suburb);
+        Assert.Equal(-36.8485, result.Address?.Latitude);
+        Assert.Contains("text=12%20Queen%20Street%2C%20Auckland", handler.RequestUri);
+        Assert.Contains("size=10", handler.RequestUri);
+        Assert.Equal("test-api-key", Assert.Single(handler.AuthorizationValues));
+    }
+
+    [Fact]
+    public async Task LocateAsync_NewZealandAddressOutsideAuckland_ReturnsOutsideServiceArea()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.OK, """
+            {
+              "features": [
+                {
+                  "properties": { "country": "New Zealand", "region": "Wellington", "locality": "Wellington" },
+                  "geometry": { "coordinates": [174.7772, -41.2889] }
+                }
+              ]
+            }
+            """);
+
+        var result = await CreateGeocoder(handler).LocateAsync(
+            "1 Lambton Quay, Wellington",
+            "Auckland",
+            CancellationToken.None);
+
+        Assert.Equal(AddressLookupStatus.OutsideServiceArea, result.Status);
+    }
+
+    [Fact]
+    public async Task LocateAsync_LocatedAddressOutsideNewZealand_ReturnsOutsideServiceArea()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.OK, """
+            {
+              "features": [
+                {
+                  "properties": { "country": "Australia", "region": "Queensland", "locality": "Brisbane" },
+                  "geometry": { "coordinates": [153.0251, -27.4698] }
+                }
+              ]
+            }
+            """);
+
+        var result = await CreateGeocoder(handler).LocateAsync(
+            "1 Queen Street, Brisbane",
+            "Auckland",
+            CancellationToken.None);
+
+        Assert.Equal(AddressLookupStatus.OutsideServiceArea, result.Status);
+    }
+
+    [Fact]
+    public async Task LocateAsync_NoResults_ReturnsNotFound()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.OK, """{"features":[]}""");
+
+        var result = await CreateGeocoder(handler).LocateAsync(
+            "unknown address",
+            "Auckland",
+            CancellationToken.None);
+
+        Assert.Equal(AddressLookupStatus.NotFound, result.Status);
+    }
+
+    [Fact]
+    public async Task LocateAsync_ServiceReturnsError_ThrowsGeocodingUnavailable()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.TooManyRequests, "{}");
+
+        await Assert.ThrowsAsync<GeocodingUnavailableException>(() =>
+            CreateGeocoder(handler).LocateAsync("Auckland", "Auckland", CancellationToken.None));
+
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task LocateAsync_ServerError_RetriesAndUsesSuccessfulResponse()
+    {
+        var handler = new SequentialHttpMessageHandler(
+            (HttpStatusCode.ServiceUnavailable, "{}"),
+            (HttpStatusCode.OK, """
+                {
+                  "features": [
+                    {
+                      "properties": { "country_a": "NZ", "region": "Auckland", "locality": "Auckland Central" },
+                      "geometry": { "coordinates": [174.7633, -36.8485] }
+                    }
+                  ]
+                }
+                """));
+
+        var result = await CreateGeocoder(handler).LocateAsync(
+            "12 Queen Street, Auckland",
+            "Auckland",
+            CancellationToken.None);
+
+        Assert.Equal(AddressLookupStatus.Found, result.Status);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task LocateAsync_ApiKeyIsMissing_ThrowsGeocodingUnavailableWithoutRequest()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.OK, """{"features":[]}""");
+
+        await Assert.ThrowsAsync<GeocodingUnavailableException>(() =>
+            CreateGeocoder(handler, string.Empty).LocateAsync("Auckland", "Auckland", CancellationToken.None));
+
+        Assert.Null(handler.RequestUri);
+    }
+
+    private static OpenRouteServiceGeocoder CreateGeocoder(
+        HttpMessageHandler handler,
+        string apiKey = "test-api-key") =>
+        new(
+            new HttpClient(handler) { BaseAddress = new Uri("https://api.openrouteservice.org/") },
+            Options.Create(new OpenRouteServiceOptions { ApiKey = apiKey }),
+            NullLogger<OpenRouteServiceGeocoder>.Instance);
+
+    private sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode, string content)
+        : HttpMessageHandler
+    {
+        public string? RequestUri { get; private set; }
+        public int RequestCount { get; private set; }
+        public IEnumerable<string> AuthorizationValues { get; private set; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            RequestUri = request.RequestUri?.OriginalString;
+            AuthorizationValues = request.Headers.TryGetValues("Authorization", out var values)
+                ? values
+                : [];
+            return Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(content)
+            });
+        }
+    }
+
+    private sealed class SequentialHttpMessageHandler(
+        params (HttpStatusCode StatusCode, string Content)[] responses) : HttpMessageHandler
+    {
+        private readonly Queue<(HttpStatusCode StatusCode, string Content)> _responses = new(responses);
+
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            var (statusCode, content) = _responses.Dequeue();
+            return Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(content)
+            });
+        }
+    }
+}

@@ -1,4 +1,6 @@
 using KohiLink.Application.Accounts;
+using KohiLink.Application.Bookings;
+using KohiLink.Infrastructure.Bookings;
 using KohiLink.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -8,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace KohiLink.Infrastructure;
 
@@ -22,6 +25,14 @@ public static class DependencyInjection
             var connectionString = configuration.GetConnectionString("Default")
                 ?? throw new InvalidOperationException("ConnectionStrings:Default must be configured.");
             options.UseNpgsql(connectionString);
+        });
+        services.Configure<OpenRouteServiceOptions>(
+            configuration.GetSection(OpenRouteServiceOptions.SectionName));
+        services.AddHttpClient<IAddressGeocoder, OpenRouteServiceGeocoder>((provider, client) =>
+        {
+            var options = provider.GetRequiredService<IOptions<OpenRouteServiceOptions>>().Value;
+            client.BaseAddress = new Uri(options.BaseAddress);
+            client.Timeout = TimeSpan.FromSeconds(15);
         });
         return services.AddCustomerIdentity();
     }
@@ -93,6 +104,7 @@ public static class DependencyInjection
         services.AddScoped<IDriverAccountsStore, IdentityDriverAccountsStore>();
         services.AddScoped<ISignInStore, IdentitySignInStore>();
         services.AddScoped<ITemporaryPasswordChangeStore, IdentityTemporaryPasswordChangeStore>();
+        services.AddScoped<IBookingStore, EfBookingStore>();
         services.AddScoped<IdentityCoordinatorBootstrapper>();
         return services;
     }

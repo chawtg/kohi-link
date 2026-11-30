@@ -28,6 +28,14 @@ form input {
   width: 100%;
 }
 
+form select,
+form textarea {
+  box-sizing: border-box;
+  font: inherit;
+  padding: 0.5rem;
+  width: 100%;
+}
+
 form input[aria-invalid='true'] {
   border: 2px solid #b42318;
 }
@@ -57,4 +65,15 @@ nav {
 nav button {
   font: inherit;
   padding: 0.5rem 0.75rem;
+}
+
+fieldset {
+  border: 1px solid #98a2b3;
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+
+fieldset fieldset {
+  border-color: #d0d5dd;
 }

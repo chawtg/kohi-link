@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import ChangeTemporaryPasswordForm from './ChangeTemporaryPasswordForm'
+import CustomerBookingForm from './CustomerBookingForm'
 import DriverManagement from './DriverManagement'
 import RegistrationForm from './RegistrationForm'
 import SignInForm from './SignInForm'
@@ -107,6 +108,7 @@ export default function App() {
       <main>
         <h1>KohiLink</h1>
         <h2>{roleHome(role)}</h2>
+        {role === 'Customer' && <CustomerBookingForm apiBaseUrl={apiBaseUrl} />}
         {role === 'Coordinator' && <DriverManagement apiBaseUrl={apiBaseUrl} />}
         <button disabled={signingOut} type="button" onClick={signOut}>
           {signingOut ? 'Signing out…' : 'Sign out'}

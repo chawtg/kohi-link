@@ -1,15 +1,56 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using KohiLink.Domain.Bookings;
 
 namespace KohiLink.Infrastructure.Identity;
 
 public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityDbContext> options)
     : IdentityDbContext<KohiLinkIdentityUser>(options)
 {
+    public DbSet<Booking> Bookings => Set<Booking>();
+    public DbSet<BookingItem> BookingItems => Set<BookingItem>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<Booking>(entity =>
+        {
+            entity.ToTable("bookings");
+            entity.HasKey(booking => booking.Id);
+            entity.HasIndex(booking => booking.Reference).IsUnique();
+            entity.HasIndex(booking => booking.CustomerId);
+            entity.HasOne<KohiLinkIdentityUser>()
+                .WithMany()
+                .HasForeignKey(booking => booking.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(booking => booking.Reference).HasMaxLength(16).IsRequired();
+            entity.Property(booking => booking.CustomerId).HasMaxLength(450).IsRequired();
+            entity.Property(booking => booking.Address).HasMaxLength(500).IsRequired();
+            entity.Property(booking => booking.AccessNotes).HasMaxLength(1000);
+            entity.Property(booking => booking.Suburb).HasMaxLength(100).IsRequired();
+            entity.Property(booking => booking.Slot).HasMaxLength(20).IsRequired();
+            entity.Property(booking => booking.ContactNumber).HasMaxLength(50).IsRequired();
+            entity.Property(booking => booking.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(booking => booking.CreatedAt).IsRequired();
+            entity.HasMany(booking => booking.Items)
+                .WithOne()
+                .HasForeignKey(item => item.BookingId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Navigation(booking => booking.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        builder.Entity<BookingItem>(entity =>
+        {
+            entity.ToTable("booking_items");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.SizePreset).HasMaxLength(20).IsRequired();
+            entity.Property(item => item.WeightKg).HasPrecision(5, 2).IsRequired();
+            entity.Property(item => item.LengthCm).IsRequired();
+            entity.Property(item => item.WidthCm).IsRequired();
+            entity.Property(item => item.HeightCm).IsRequired();
+        });
 
         builder.Entity<KohiLinkIdentityUser>()
             .HasIndex(user => user.NormalizedEmail)
