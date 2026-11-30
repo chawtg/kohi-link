@@ -1,5 +1,6 @@
 using KohiLink.Api.Endpoints;
 using KohiLink.Application.Accounts;
+using KohiLink.Application.Bookings;
 using KohiLink.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -9,6 +10,11 @@ builder.Services.AddScoped<CreateDriverHandler>();
 builder.Services.AddScoped<ListDriversHandler>();
 builder.Services.AddScoped<ChangeTemporaryPasswordHandler>();
 builder.Services.AddScoped<SignInHandler>();
+builder.Services.AddScoped<CreateBookingHandler>();
+var bookingRules = builder.Configuration.GetSection("BusinessRules").Get<BookingRules>()
+    ?? throw new InvalidOperationException("BusinessRules must be configured.");
+builder.Services.AddSingleton(bookingRules);
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddKohiLinkInfrastructure(builder.Configuration);
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
@@ -24,6 +30,7 @@ app.MapCustomerRegistration();
 app.MapDriverAccounts();
 app.MapTemporaryPasswordChange();
 app.MapSignIn();
+app.MapCustomerBookings();
 
 if (!app.Environment.IsEnvironment("Testing"))
 {
