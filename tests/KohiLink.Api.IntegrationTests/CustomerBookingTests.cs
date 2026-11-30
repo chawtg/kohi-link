@@ -27,6 +27,8 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
     {
         _factory = factory;
         _factory.Store.Booking = null;
+        _factory.BookingReader.Bookings = [];
+        _factory.BookingReader.CustomerId = null;
         _factory.Geocoder.Reset();
         _factory.Geocoder.Status = AddressLookupStatus.Found;
         _factory.Geocoder.Unavailable = false;
@@ -156,6 +158,67 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         Assert.Null(_factory.Store.Booking);
     }
 
+    [Fact]
+    public async Task ListCustomerBookings_CustomerGetsCurrentStatusesAndOnlyTheirBookings()
+    {
+        _factory.BookingReader.Bookings =
+        [
+            new CustomerBookingSummary(
+                "KL-12345678",
+                new DateOnly(2026, 12, 10),
+                "Afternoon",
+                BookingStatus.Collected),
+            new CustomerBookingSummary(
+                "KL-87654321",
+                new DateOnly(2026, 12, 9),
+                "Morning",
+                BookingStatus.Assigned)
+        ];
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.GetAsync("/api/bookings");
+        var bookings = await response.Content.ReadFromJsonAsync<CustomerBookingResponse[]>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Collection(
+            bookings!,
+            booking =>
+            {
+                Assert.Equal("KL-12345678", booking.Reference);
+                Assert.Equal(new DateOnly(2026, 12, 10), booking.PickupDate);
+                Assert.Equal("Afternoon", booking.Slot);
+                Assert.Equal("Collected", booking.Status);
+            },
+            booking =>
+            {
+                Assert.Equal("KL-87654321", booking.Reference);
+                Assert.Equal("Assigned", booking.Status);
+            });
+        Assert.Equal("customer-test-id", _factory.BookingReader.CustomerId);
+    }
+
+    [Fact]
+    public async Task ListCustomerBookings_AnonymousRequest_ReturnsUnauthorised()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/bookings");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListCustomerBookings_NonCustomerRequest_ReturnsForbidden()
+    {
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Driver);
+
+        var response = await client.GetAsync("/api/bookings");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private static async Task SignInAsAsync(HttpClient client, string role)
     {
         var response = await client.PostAsync($"/test/sign-in/{role}", null);
@@ -174,6 +237,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
     public sealed class CustomerBookingApplicationFactory : WebApplicationFactory<Program>
     {
         public RecordingBookingStore Store { get; } = new();
+        public RecordingCustomerBookingReader BookingReader { get; } = new();
         public RecordingAddressGeocoder Geocoder { get; } = new();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -187,9 +251,11 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IBookingStore>();
+                services.RemoveAll<ICustomerBookingReader>();
                 services.RemoveAll<IAddressGeocoder>();
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<IBookingStore>(Store);
+                services.AddSingleton<ICustomerBookingReader>(BookingReader);
                 services.AddSingleton<IAddressGeocoder>(Geocoder);
                 services.AddSingleton<TimeProvider>(
                     new FixedTimeProvider(new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero)));
@@ -206,6 +272,20 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         {
             Booking = booking;
             return Task.CompletedTask;
+        }
+    }
+
+    public sealed class RecordingCustomerBookingReader : ICustomerBookingReader
+    {
+        public IReadOnlyList<CustomerBookingSummary> Bookings { get; set; } = [];
+        public string? CustomerId { get; set; }
+
+        public Task<IReadOnlyList<CustomerBookingSummary>> ListForCustomerAsync(
+            string customerId,
+            CancellationToken cancellationToken)
+        {
+            CustomerId = customerId;
+            return Task.FromResult(Bookings);
         }
     }
 
