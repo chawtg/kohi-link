@@ -51,6 +51,12 @@ docs/                       requirements, architecture, ERD, ADRs, API spec
 - Time: inject `TimeProvider`; store UTC, convert to `Pacific/Auckland` only at the edges. Never use `DateTime.Now`.
 - No secrets in code or git. Use user-secrets locally and environment variables / platform secrets in hosting.
 - Follow `.editorconfig`. Keep methods small, names meaningful, no dead code, no commented-out code.
+- Demonstrate All of the following guidelines and conventions:
+  • Modularity and Encapsulation
+  • Performance considerations
+  • Commenting and Documentation with short and coincise necessary information
+  • Indentation and Formatting
+  • Naming Conventions
 
 ## Testing
 - Every user story's acceptance criteria must map to at least one automated test.
@@ -67,3 +73,4 @@ docs/                       requirements, architecture, ERD, ADRs, API spec
 - Do not add the functionalities unless mentioned in docs/requirements folder.
 - Do not bypass the adapter, add features outside the requirements, or change requirements documents unless asked.
 - Do not store personal data in logs. Treat customer addresses and photos as personal information.
+- Do not overengineer the implementation steps.

@@ -1,3 +1,5 @@
+import RegistrationForm from './RegistrationForm'
+
 const areas = [
   { name: 'Customer', description: 'Book, track, cancel and reschedule pickups' },
   { name: 'Coordinator', description: 'Review requests, manage the fleet, plan and approve routes' },
@@ -16,6 +18,7 @@ export default function App() {
           </li>
         ))}
       </ul>
+      <RegistrationForm />
     </main>
   )
 }
