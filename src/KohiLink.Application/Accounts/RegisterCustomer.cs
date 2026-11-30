@@ -1,5 +1,3 @@
-using System.Net.Mail;
-
 namespace KohiLink.Application.Accounts;
 
 public sealed record RegisterCustomerCommand(string Name, string Email, string PhoneNumber, string Password);
@@ -51,7 +49,7 @@ public sealed class RegisterCustomerHandler(ICustomerRegistrationStore registrat
             errors["name"] = ["Name is required."];
         }
 
-        if (!IsValidEmail(email))
+        if (!AccountValidation.IsValidEmail(email))
         {
             errors["email"] = ["Enter a valid email address."];
         }
@@ -97,7 +95,4 @@ public sealed class RegisterCustomerHandler(ICustomerRegistrationStore registrat
         };
     }
 
-    private static bool IsValidEmail(string email) =>
-        MailAddress.TryCreate(email, out var address)
-        && string.Equals(address.Address, email, StringComparison.OrdinalIgnoreCase);
 }

@@ -52,6 +52,93 @@ public sealed class IdentityCustomerRegistrationStoreTests
         Assert.Equal(1, users);
     }
 
+    [Fact]
+    public async Task CreateAsync_DriverAccountRequiresPasswordChangeAndAppearsInDriverList()
+    {
+        await using var fixture = await IdentityStoreFixture.CreateAsync();
+        using var scope = fixture.Services.CreateScope();
+        await EnsureDriverRoleExistsAsync(scope.ServiceProvider);
+        var store = scope.ServiceProvider.GetRequiredService<IDriverAccountsStore>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<KohiLinkIdentityUser>>();
+
+        var result = await store.CreateAsync(
+            new CreateDriverCommand("Sam Driver", "sam@example.com", "temp1234"),
+            CancellationToken.None);
+        var drivers = await store.ListAsync(CancellationToken.None);
+        var user = await userManager.FindByEmailAsync("sam@example.com");
+
+        Assert.Equal(DriverAccountCreationStoreResult.Created, result);
+        Assert.NotNull(user);
+        Assert.True(user.MustChangePassword);
+        Assert.True(await userManager.IsInRoleAsync(user, IdentityRoles.Driver));
+        Assert.Collection(drivers, driver =>
+        {
+            Assert.Equal("Sam Driver", driver.Name);
+            Assert.Equal("sam@example.com", driver.Email);
+        });
+    }
+
+    [Fact]
+    public async Task CreateAsync_DriverEmailAlreadyUsedByCustomer_ReturnsDuplicate()
+    {
+        await using var fixture = await IdentityStoreFixture.CreateAsync();
+        using var scope = fixture.Services.CreateScope();
+        await EnsureDriverRoleExistsAsync(scope.ServiceProvider);
+        var customerStore = scope.ServiceProvider.GetRequiredService<ICustomerRegistrationStore>();
+        var driverStore = scope.ServiceProvider.GetRequiredService<IDriverAccountsStore>();
+
+        await customerStore.CreateAsync(
+            new RegisterCustomerCommand("Sam Customer", "sam@example.com", "+64210000000", "password8"),
+            CancellationToken.None);
+        var result = await driverStore.CreateAsync(
+            new CreateDriverCommand("Sam Driver", "sam@example.com", "temp1234"),
+            CancellationToken.None);
+
+        Assert.Equal(DriverAccountCreationStoreResult.EmailAlreadyInUse, result);
+    }
+
+    [Fact]
+    public async Task SignInAndChangePassword_FirstSignInRequiresNewPasswordBeforeCreatingSession()
+    {
+        await using var fixture = await IdentityStoreFixture.CreateAsync();
+        using var scope = fixture.Services.CreateScope();
+        await EnsureDriverRoleExistsAsync(scope.ServiceProvider);
+        var driverStore = scope.ServiceProvider.GetRequiredService<IDriverAccountsStore>();
+        var signInStore = scope.ServiceProvider.GetRequiredService<ISignInStore>();
+        var passwordChangeStore = scope.ServiceProvider.GetRequiredService<ITemporaryPasswordChangeStore>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<KohiLinkIdentityUser>>();
+        const string email = "sam@example.com";
+        const string temporaryPassword = "temp1234";
+        const string newPassword = "new-pass-123";
+        await driverStore.CreateAsync(
+            new CreateDriverCommand("Sam Driver", email, temporaryPassword),
+            CancellationToken.None);
+
+        var firstSignIn = await signInStore.SignInAsync(
+            new SignInCommand(email, temporaryPassword),
+            CancellationToken.None);
+        var changeResult = await passwordChangeStore.ChangeAsync(
+            new ChangeTemporaryPasswordCommand(email, temporaryPassword, newPassword),
+            CancellationToken.None);
+        var user = await userManager.FindByEmailAsync(email);
+
+        Assert.Equal(SignInStoreResult.PasswordChangeRequired, firstSignIn);
+        Assert.Equal(TemporaryPasswordChangeStoreResult.Changed, changeResult);
+        Assert.NotNull(user);
+        Assert.False(user.MustChangePassword);
+        Assert.True(await userManager.CheckPasswordAsync(user, newPassword));
+    }
+
+    private static async Task EnsureDriverRoleExistsAsync(IServiceProvider services)
+    {
+        var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+        if (!await roleManager.RoleExistsAsync(IdentityRoles.Driver))
+        {
+            var result = await roleManager.CreateAsync(new IdentityRole(IdentityRoles.Driver));
+            Assert.True(result.Succeeded);
+        }
+    }
+
     private sealed class IdentityStoreFixture : IAsyncDisposable
     {
         private readonly PostgreSqlContainer _database;

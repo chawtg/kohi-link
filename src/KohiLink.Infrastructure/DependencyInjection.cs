@@ -90,7 +90,9 @@ public static class DependencyInjection
         });
 
         services.AddScoped<ICustomerRegistrationStore, IdentityCustomerRegistrationStore>();
+        services.AddScoped<IDriverAccountsStore, IdentityDriverAccountsStore>();
         services.AddScoped<ISignInStore, IdentitySignInStore>();
+        services.AddScoped<ITemporaryPasswordChangeStore, IdentityTemporaryPasswordChangeStore>();
         return services;
     }
 
