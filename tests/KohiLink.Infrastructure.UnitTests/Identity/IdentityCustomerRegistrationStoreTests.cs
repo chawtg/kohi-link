@@ -98,6 +98,99 @@ public sealed class IdentityCustomerRegistrationStoreTests
     }
 
     [Fact]
+    public async Task BootstrapAsync_ValidDetails_CreatesHashedCoordinatorAccount()
+    {
+        await using var fixture = await IdentityStoreFixture.CreateAsync();
+        using var scope = fixture.Services.CreateScope();
+        var bootstrapper = scope.ServiceProvider.GetRequiredService<IdentityCoordinatorBootstrapper>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<KohiLinkIdentityUser>>();
+
+        var result = await bootstrapper.BootstrapAsync(
+            "  Alex Coordinator  ",
+            " alex@example.com ",
+            "correct horse battery staple",
+            CancellationToken.None);
+        var user = await userManager.FindByEmailAsync("alex@example.com");
+
+        Assert.Equal(CoordinatorBootstrapStatus.Created, result.Status);
+        Assert.NotNull(user);
+        Assert.NotEqual("correct horse battery staple", user.PasswordHash);
+        Assert.Equal(
+            PasswordVerificationResult.Success,
+            userManager.PasswordHasher.VerifyHashedPassword(
+                user,
+                user.PasswordHash!,
+                "correct horse battery staple"));
+        Assert.True(await userManager.IsInRoleAsync(user, IdentityRoles.Coordinator));
+        Assert.Equal("Alex Coordinator", user.FullName);
+        Assert.False(user.MustChangePassword);
+    }
+
+    [Fact]
+    public async Task BootstrapAsync_CoordinatorAlreadyExists_RefusesAnotherAccount()
+    {
+        await using var fixture = await IdentityStoreFixture.CreateAsync();
+        using var scope = fixture.Services.CreateScope();
+        var bootstrapper = scope.ServiceProvider.GetRequiredService<IdentityCoordinatorBootstrapper>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<KohiLinkIdentityUser>>();
+
+        var firstResult = await bootstrapper.BootstrapAsync(
+            "Alex Coordinator",
+            "alex@example.com",
+            "correct horse battery staple",
+            CancellationToken.None);
+        var secondResult = await bootstrapper.BootstrapAsync(
+            " ",
+            "not-an-email",
+            string.Empty,
+            CancellationToken.None);
+        var users = await userManager.Users.CountAsync();
+
+        Assert.Equal(CoordinatorBootstrapStatus.Created, firstResult.Status);
+        Assert.Equal(CoordinatorBootstrapStatus.AlreadyComplete, secondResult.Status);
+        Assert.Contains("already complete", secondResult.Errors[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, users);
+    }
+
+    [Fact]
+    public async Task BootstrapAsync_InvalidDetails_ReturnsValidationErrorsWithoutCreatingAccount()
+    {
+        await using var fixture = await IdentityStoreFixture.CreateAsync();
+        using var scope = fixture.Services.CreateScope();
+        var bootstrapper = scope.ServiceProvider.GetRequiredService<IdentityCoordinatorBootstrapper>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<KohiLinkIdentityUser>>();
+        const string password = "short";
+
+        var result = await bootstrapper.BootstrapAsync(
+            " ",
+            "not-an-email",
+            password,
+            CancellationToken.None);
+        var users = await userManager.Users.CountAsync();
+
+        Assert.Equal(CoordinatorBootstrapStatus.InvalidInput, result.Status);
+        Assert.Equal(3, result.Errors.Count);
+        Assert.Equal(0, users);
+        Assert.DoesNotContain(password, string.Join(" ", result.Errors), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BootstrapAsync_ConcurrentAttempts_CreateOnlyOneCoordinator()
+    {
+        await using var fixture = await IdentityStoreFixture.CreateAsync();
+        var firstAttempt = BootstrapInNewScopeAsync(fixture.Services, "first@example.com");
+        var secondAttempt = BootstrapInNewScopeAsync(fixture.Services, "second@example.com");
+
+        var results = await Task.WhenAll(firstAttempt, secondAttempt);
+
+        Assert.Single(results, result => result.Status == CoordinatorBootstrapStatus.Created);
+        Assert.Single(results, result => result.Status == CoordinatorBootstrapStatus.AlreadyComplete);
+        using var scope = fixture.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<KohiLinkIdentityUser>>();
+        Assert.Single(await userManager.GetUsersInRoleAsync(IdentityRoles.Coordinator));
+    }
+
+    [Fact]
     public async Task SignInAndChangePassword_FirstSignInRequiresNewPasswordBeforeCreatingSession()
     {
         await using var fixture = await IdentityStoreFixture.CreateAsync();
@@ -139,6 +232,20 @@ public sealed class IdentityCustomerRegistrationStoreTests
         }
     }
 
+    private static async Task<CoordinatorBootstrapResult> BootstrapInNewScopeAsync(
+        IServiceProvider services,
+        string email)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider
+            .GetRequiredService<IdentityCoordinatorBootstrapper>()
+            .BootstrapAsync(
+                "Alex Coordinator",
+                email,
+                "correct horse battery staple",
+                CancellationToken.None);
+    }
+
     private sealed class IdentityStoreFixture : IAsyncDisposable
     {
         private readonly PostgreSqlContainer _database;
@@ -162,9 +269,7 @@ public sealed class IdentityCustomerRegistrationStoreTests
             services.AddCustomerIdentity();
             var provider = services.BuildServiceProvider();
 
-            await using var scope = provider.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<KohiLinkIdentityDbContext>()
-                .Database.MigrateAsync();
+            await provider.MigrateDatabaseAsync();
 
             return new IdentityStoreFixture(database, provider);
         }

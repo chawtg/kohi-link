@@ -77,6 +77,16 @@ public sealed class AuthorizationTests : IClassFixture<AuthorizationApplicationF
         Assert.Contains("Not authorised", body);
     }
 
+    [Fact]
+    public async Task CoordinatorBootstrapEndpoint_AnonymousRequestIsNotFound()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.PostAsync("/api/coordinator/bootstrap", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     [Theory]
     [InlineData(IdentityRoles.Coordinator, "/api/test/coordinator", "coordinator data")]
     [InlineData(IdentityRoles.Driver, "/api/test/driver-route", "stop details")]

@@ -5,6 +5,9 @@
     <Project Path="src/KohiLink.Domain/KohiLink.Domain.csproj" />
     <Project Path="src/KohiLink.Infrastructure/KohiLink.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/KohiLink.Bootstrap/KohiLink.Bootstrap.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/KohiLink.Api.IntegrationTests/KohiLink.Api.IntegrationTests.csproj" />
     <Project Path="tests/KohiLink.Application.UnitTests/KohiLink.Application.UnitTests.csproj" />
