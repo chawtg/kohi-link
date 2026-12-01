@@ -171,6 +171,39 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                     b.ToTable("booking_status_history", (string)null);
                 });
 
+            modelBuilder.Entity("KohiLink.Domain.Fleet.Vehicle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("CargoVolumeM3")
+                        .HasColumnType("numeric");
+
+                    b.Property<bool>("IsAvailable")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("MaxLoadKg")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("Registration")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Registration")
+                        .IsUnique();
+
+                    b.ToTable("vehicles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_vehicles_CargoVolumeM3_Positive", "\"CargoVolumeM3\" > 0");
+
+                            t.HasCheckConstraint("CK_vehicles_MaxLoadKg_Positive", "\"MaxLoadKg\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("KohiLink.Infrastructure.Identity.KohiLinkIdentityUser", b =>
                 {
                     b.Property<string>("Id")

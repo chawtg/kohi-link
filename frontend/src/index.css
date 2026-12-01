@@ -40,6 +40,10 @@ form input[aria-invalid='true'] {
   border: 2px solid #b42318;
 }
 
+form input[type='checkbox'] {
+  width: auto;
+}
+
 .field-error,
 .form-error {
   color: #b42318;
