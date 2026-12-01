@@ -8,6 +8,7 @@ namespace KohiLink.Infrastructure.Bookings;
 public sealed class EfBookingStore(KohiLinkIdentityDbContext dbContext) :
     IBookingStore,
     ICoordinatorBookingStore
+public sealed class EfBookingStore(KohiLinkIdentityDbContext dbContext) : IBookingStore, ICustomerBookingReader
 {
     public async Task SaveAsync(Booking booking, CancellationToken cancellationToken)
     {
@@ -67,4 +68,18 @@ public sealed class EfBookingStore(KohiLinkIdentityDbContext dbContext) :
                 exception);
         }
     }
+    public async Task<IReadOnlyList<CustomerBookingSummary>> ListForCustomerAsync(
+        string customerId,
+        CancellationToken cancellationToken) =>
+        await dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.CustomerId == customerId)
+            .OrderByDescending(booking => booking.CreatedAt)
+            .ThenByDescending(booking => booking.Id)
+            .Select(booking => new CustomerBookingSummary(
+                booking.Reference,
+                booking.PickupDate,
+                booking.Slot,
+                booking.Status))
+            .ToArrayAsync(cancellationToken);
 }
