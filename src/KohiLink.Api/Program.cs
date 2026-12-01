@@ -14,6 +14,7 @@ builder.Services.AddScoped<CreateBookingHandler>();
 builder.Services.AddScoped<ListCoordinatorBookingsHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
 builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
+builder.Services.AddScoped<ListCustomerBookingsHandler>();
 var bookingRules = builder.Configuration.GetSection("BusinessRules").Get<BookingRules>()
     ?? throw new InvalidOperationException("BusinessRules must be configured.");
 builder.Services.AddSingleton(bookingRules);

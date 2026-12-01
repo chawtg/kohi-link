@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KohiLink.Infrastructure.Bookings;
 
-public sealed class EfBookingStore : IBookingStore, ICoordinatorBookingStore
+public sealed class EfBookingStore : IBookingStore, ICoordinatorBookingStore, ICustomerBookingReader
 {
     private readonly KohiLinkIdentityDbContext _dbContext;
 
@@ -72,4 +72,19 @@ public sealed class EfBookingStore : IBookingStore, ICoordinatorBookingStore
                 exception);
         }
     }
+
+    public async Task<IReadOnlyList<CustomerBookingSummary>> ListForCustomerAsync(
+        string customerId,
+        CancellationToken cancellationToken) =>
+        await _dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.CustomerId == customerId)
+            .OrderByDescending(booking => booking.CreatedAt)
+            .ThenByDescending(booking => booking.Id)
+            .Select(booking => new CustomerBookingSummary(
+                booking.Reference,
+                booking.PickupDate,
+                booking.Slot,
+                booking.Status))
+            .ToArrayAsync(cancellationToken);
 }
