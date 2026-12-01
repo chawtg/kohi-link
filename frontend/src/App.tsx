@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import ChangeTemporaryPasswordForm from './ChangeTemporaryPasswordForm'
 import CustomerBookingForm from './CustomerBookingForm'
 import CustomerBookings from './CustomerBookings'
+import CoordinatorBookings from './CoordinatorBookings'
 import DriverManagement from './DriverManagement'
 import RegistrationForm from './RegistrationForm'
 import SignInForm from './SignInForm'
@@ -115,7 +116,12 @@ export default function App() {
             <CustomerBookingForm apiBaseUrl={apiBaseUrl} />
           </>
         )}
-        {role === 'Coordinator' && <DriverManagement apiBaseUrl={apiBaseUrl} />}
+        {role === 'Coordinator' && (
+          <>
+            <CoordinatorBookings apiBaseUrl={apiBaseUrl} />
+            <DriverManagement apiBaseUrl={apiBaseUrl} />
+          </>
+        )}
         <button disabled={signingOut} type="button" onClick={signOut}>
           {signingOut ? 'Signing out…' : 'Sign out'}
         </button>

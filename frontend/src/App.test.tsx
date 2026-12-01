@@ -82,5 +82,6 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'Book a pickup' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: 'Book a pickup' })).toHaveLength(1)
   })
 })

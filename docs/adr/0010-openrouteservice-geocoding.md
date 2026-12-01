@@ -15,8 +15,10 @@ for this implementation.
 
 ## Decision
 
-- Use the OpenRouteService geocoding search API through the
-  `IAddressGeocoder` application port and an Infrastructure adapter.
+- Use the HeiGIT-hosted Pelias search API
+  (`https://api.heigit.org/pelias/v1/search`) through the `IAddressGeocoder`
+  application port and an Infrastructure adapter.
+- Send the API key as the `api_key` query parameter required by the endpoint.
 - Keep the API key in the `Geocoding__OpenRouteService__ApiKey` environment
   variable or a platform secret; never commit it.
 - Inspect returned candidates for the configured Auckland region. Searches

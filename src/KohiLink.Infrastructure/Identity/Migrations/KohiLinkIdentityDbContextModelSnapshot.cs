@@ -64,6 +64,10 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Slot")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -85,6 +89,10 @@ namespace KohiLink.Infrastructure.Identity.Migrations
 
                     b.HasIndex("Reference")
                         .IsUnique();
+
+                    b.HasIndex("Suburb");
+
+                    b.HasIndex("PickupDate", "Status");
 
                     b.ToTable("bookings", (string)null);
                 });
@@ -121,6 +129,46 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                     b.HasIndex("BookingId");
 
                     b.ToTable("booking_items", (string)null);
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Bookings.BookingStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ChangedById")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("FromStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangedById");
+
+                    b.HasIndex("BookingId", "ChangedAt");
+
+                    b.ToTable("booking_status_history", (string)null);
                 });
 
             modelBuilder.Entity("KohiLink.Infrastructure.Identity.KohiLinkIdentityUser", b =>
@@ -351,6 +399,21 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                         .WithMany("Items")
                         .HasForeignKey("BookingId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Bookings.BookingStatusHistory", b =>
+                {
+                    b.HasOne("KohiLink.Domain.Bookings.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KohiLink.Infrastructure.Identity.KohiLinkIdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedById")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

@@ -37,7 +37,8 @@ public sealed class OpenRouteServiceGeocoderTests
         Assert.Equal(-36.8485, result.Address?.Latitude);
         Assert.Contains("text=12%20Queen%20Street%2C%20Auckland", handler.RequestUri);
         Assert.Contains("size=10", handler.RequestUri);
-        Assert.Equal("test-api-key", Assert.Single(handler.AuthorizationValues));
+        Assert.Contains("api_key=test-api-key", handler.RequestUri);
+        Assert.Empty(handler.AuthorizationValues);
     }
 
     [Fact]
@@ -148,7 +149,7 @@ public sealed class OpenRouteServiceGeocoderTests
         HttpMessageHandler handler,
         string apiKey = "test-api-key") =>
         new(
-            new HttpClient(handler) { BaseAddress = new Uri("https://api.openrouteservice.org/") },
+            new HttpClient(handler) { BaseAddress = new Uri("https://api.heigit.org/pelias/v1/") },
             Options.Create(new OpenRouteServiceOptions { ApiKey = apiKey }),
             NullLogger<OpenRouteServiceGeocoder>.Instance);
 

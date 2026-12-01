@@ -10,6 +10,7 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
 {
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<BookingItem> BookingItems => Set<BookingItem>();
+    public DbSet<BookingStatusHistory> BookingStatusHistory => Set<BookingStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -21,6 +22,8 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.HasKey(booking => booking.Id);
             entity.HasIndex(booking => booking.Reference).IsUnique();
             entity.HasIndex(booking => booking.CustomerId);
+            entity.HasIndex(booking => new { booking.PickupDate, booking.Status });
+            entity.HasIndex(booking => booking.Suburb);
             entity.HasOne<KohiLinkIdentityUser>()
                 .WithMany()
                 .HasForeignKey(booking => booking.CustomerId)
@@ -33,6 +36,7 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(booking => booking.Slot).HasMaxLength(20).IsRequired();
             entity.Property(booking => booking.ContactNumber).HasMaxLength(50).IsRequired();
             entity.Property(booking => booking.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(booking => booking.RowVersion).IsConcurrencyToken();
             entity.Property(booking => booking.CreatedAt).IsRequired();
             entity.HasMany(booking => booking.Items)
                 .WithOne()
@@ -50,6 +54,26 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(item => item.LengthCm).IsRequired();
             entity.Property(item => item.WidthCm).IsRequired();
             entity.Property(item => item.HeightCm).IsRequired();
+        });
+
+        builder.Entity<BookingStatusHistory>(entity =>
+        {
+            entity.ToTable("booking_status_history");
+            entity.HasKey(history => history.Id);
+            entity.HasIndex(history => new { history.BookingId, history.ChangedAt });
+            entity.HasOne<Booking>()
+                .WithMany()
+                .HasForeignKey(history => history.BookingId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<KohiLinkIdentityUser>()
+                .WithMany()
+                .HasForeignKey(history => history.ChangedById)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(history => history.FromStatus).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(history => history.ToStatus).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(history => history.ChangedById).HasMaxLength(450).IsRequired();
+            entity.Property(history => history.ChangedAt).IsRequired();
+            entity.Property(history => history.Note).HasMaxLength(500);
         });
 
         builder.Entity<KohiLinkIdentityUser>()
