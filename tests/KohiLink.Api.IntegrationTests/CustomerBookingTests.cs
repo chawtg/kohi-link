@@ -27,11 +27,14 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
     {
         _factory = factory;
         _factory.Store.Booking = null;
+        _factory.Store.ResetCoordinatorBookings();
+        _factory.Store.CustomerBookings.Clear();
         _factory.BookingReader.Bookings = [];
         _factory.BookingReader.CustomerId = null;
         _factory.Geocoder.Reset();
         _factory.Geocoder.Status = AddressLookupStatus.Found;
         _factory.Geocoder.Unavailable = false;
+        _factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero);
     }
 
     [Fact]
@@ -198,6 +201,147 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         Assert.Equal("customer-test-id", _factory.BookingReader.CustomerId);
     }
 
+    [Theory]
+    [InlineData(BookingStatus.Requested)]
+    [InlineData(BookingStatus.Scheduled)]
+    [InlineData(BookingStatus.Assigned)]
+    [InlineData(BookingStatus.Rescheduled)]
+    public async Task CancelBooking_EligibleStatusAndAtCutoff_CancelsAndAppearsInCoordinatorList(
+        BookingStatus initialStatus)
+    {
+        var booking = CreateCancellableBooking(initialStatus);
+        _factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero);
+        _factory.Store.ResetCoordinatorBookings(booking);
+        _factory.Store.CustomerBookings.Add(booking);
+        using var customerClient = _factory.CreateClient();
+        await SignInAsAsync(customerClient, IdentityRoles.Customer);
+
+        var response = await customerClient.PostAsync(
+            $"/api/bookings/{booking.Reference}/cancel",
+            null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        var history = Assert.Single(_factory.Store.History);
+        Assert.Equal(initialStatus, history.FromStatus);
+        Assert.Equal(BookingStatus.Cancelled, history.ToStatus);
+        Assert.Equal("customer-test-id", history.ChangedById);
+
+        var retryResponse = await customerClient.PostAsync(
+            $"/api/bookings/{booking.Reference}/cancel",
+            null);
+        Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+        Assert.Single(_factory.Store.History);
+
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        var listResponse = await coordinatorClient.GetAsync(
+            "/api/coordinator/bookings?status=Cancelled");
+        var bookings = await listResponse.Content
+            .ReadFromJsonAsync<List<CoordinatorBookingListItem>>();
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        var listedBooking = Assert.Single(bookings!);
+        Assert.Equal(booking.Id, listedBooking.Id);
+        Assert.Equal("Cancelled", listedBooking.Status);
+    }
+
+    [Fact]
+    public async Task CancelBooking_OneMinuteAfterCutoff_ReturnsConflictWithoutChangingBooking()
+    {
+        var booking = CreateCancellableBooking(BookingStatus.Scheduled);
+        _factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 20, 1, 0, TimeSpan.Zero);
+        _factory.Store.CustomerBookings.Add(booking);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsync(
+            $"/api/bookings/{booking.Reference}/cancel",
+            null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+        Assert.Empty(_factory.Store.History);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Contains(
+            "Please contact the coordinator",
+            body.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task ListCustomerBookings_AfterCutoff_HidesCancelAndShowsCoordinatorMessage()
+    {
+        _factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 20, 1, 0, TimeSpan.Zero);
+        _factory.BookingReader.Bookings =
+        [
+            new CustomerBookingSummary(
+                "KL-TOOLATE1",
+                new DateOnly(2026, 12, 9),
+                "Morning",
+                BookingStatus.Requested)
+        ];
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.GetAsync("/api/bookings");
+        var bookings = await response.Content.ReadFromJsonAsync<CustomerBookingResponse[]>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var booking = Assert.Single(bookings!);
+        Assert.False(booking.CanCancel);
+        Assert.Contains("Please contact the coordinator", booking.CancellationUnavailableMessage!);
+    }
+
+    [Fact]
+    public async Task CancelBooking_FailedBooking_IsNotAvailableToCustomer()
+    {
+        var booking = CreateCancellableBooking(BookingStatus.Failed);
+        _factory.Store.CustomerBookings.Add(booking);
+        _factory.BookingReader.Bookings =
+        [
+            new CustomerBookingSummary(
+                booking.Reference,
+                booking.PickupDate,
+                booking.Slot,
+                booking.Status)
+        ];
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var listResponse = await client.GetAsync("/api/bookings");
+        var customerBookings = await listResponse.Content
+            .ReadFromJsonAsync<CustomerBookingResponse[]>();
+        var response = await client.PostAsync(
+            $"/api/bookings/{booking.Reference}/cancel",
+            null);
+
+        var customerBooking = Assert.Single(customerBookings!);
+        Assert.False(customerBooking.CanCancel);
+        Assert.Contains("reschedule", customerBooking.CancellationUnavailableMessage!);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(BookingStatus.Failed, booking.Status);
+        Assert.Empty(_factory.Store.History);
+    }
+
+    [Fact]
+    public async Task CancelBooking_AnotherCustomersBooking_ReturnsNotFound()
+    {
+        var booking = CreateCancellableBooking(
+            BookingStatus.Requested,
+            customerId: "another-customer");
+        _factory.Store.CustomerBookings.Add(booking);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsync(
+            $"/api/bookings/{booking.Reference}/cancel",
+            null);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(BookingStatus.Requested, booking.Status);
+        Assert.Empty(_factory.Store.History);
+    }
+
     [Fact]
     public async Task ListCustomerBookings_AnonymousRequest_ReturnsUnauthorised()
     {
@@ -219,6 +363,35 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task ListCustomerBookings_AllowedFrontendOrigin_AllowsCookieCredentials()
+    {
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        using var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/bookings");
+        preflight.Headers.Add("Origin", "http://localhost:5173");
+        preflight.Headers.Add("Access-Control-Request-Method", "GET");
+        var preflightResponse = await client.SendAsync(preflight);
+
+        Assert.Equal(HttpStatusCode.NoContent, preflightResponse.StatusCode);
+        Assert.Equal(
+            "http://localhost:5173",
+            Assert.Single(preflightResponse.Headers.GetValues("Access-Control-Allow-Origin")));
+        Assert.Equal(
+            "true",
+            Assert.Single(preflightResponse.Headers.GetValues("Access-Control-Allow-Credentials")));
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/bookings");
+        request.Headers.Add("Origin", "http://localhost:5173");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            "true",
+            Assert.Single(response.Headers.GetValues("Access-Control-Allow-Credentials")));
+    }
+
     private static async Task SignInAsAsync(HttpClient client, string role)
     {
         var response = await client.PostAsync($"/test/sign-in/{role}", null);
@@ -234,11 +407,51 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             "+64210000000",
             [new BookingItemInput("Small", 30m)]);
 
+    private static Booking CreateCancellableBooking(
+        BookingStatus status,
+        string customerId = "customer-test-id")
+    {
+        var booking = new Booking(
+            "KL-CANCEL01",
+            customerId,
+            "12 Queen Street, Auckland",
+            null,
+            "Auckland Central",
+            -36.8485,
+            174.7633,
+            new DateOnly(2026, 12, 9),
+            "Morning",
+            "+64210000000",
+            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            [new BookingItem("Small", 1m, 30, 20, 10)]);
+        switch (status)
+        {
+            case BookingStatus.Scheduled:
+            case BookingStatus.Rescheduled:
+                booking.ChangeStatus(status);
+                break;
+            case BookingStatus.Assigned:
+                booking.ChangeStatus(BookingStatus.Scheduled);
+                booking.ChangeStatus(BookingStatus.Assigned);
+                break;
+            case BookingStatus.Failed:
+                booking.ChangeStatus(BookingStatus.Scheduled);
+                booking.ChangeStatus(BookingStatus.Assigned);
+                booking.ChangeStatus(BookingStatus.EnRoute);
+                booking.ChangeStatus(BookingStatus.Failed);
+                break;
+        }
+
+        return booking;
+    }
+
     public sealed class CustomerBookingApplicationFactory : WebApplicationFactory<Program>
     {
         public RecordingBookingStore Store { get; } = new();
         public RecordingCustomerBookingReader BookingReader { get; } = new();
         public RecordingAddressGeocoder Geocoder { get; } = new();
+        public MutableTimeProvider Clock { get; } = new(
+            new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero));
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -246,32 +459,38 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             builder.ConfigureAppConfiguration((_, configuration) =>
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Default"] = "Host=localhost;Database=kohilink;Username=kohilink"
+                    ["ConnectionStrings:Default"] = "Host=localhost;Database=kohilink;Username=kohilink",
+                    ["Cors:AllowedOrigins:0"] = "http://localhost:5173"
                 }));
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IBookingStore>();
                 services.RemoveAll<ICustomerBookingReader>();
+                services.RemoveAll<ICustomerBookingStore>();
                 services.RemoveAll<ICoordinatorBookingStore>();
                 services.RemoveAll<IAddressGeocoder>();
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<IBookingStore>(Store);
                 services.AddSingleton<ICustomerBookingReader>(BookingReader);
+                services.AddSingleton<ICustomerBookingStore>(Store);
                 services.AddSingleton<ICoordinatorBookingStore>(Store);
                 services.AddSingleton<IAddressGeocoder>(Geocoder);
-                services.AddSingleton<TimeProvider>(
-                    new FixedTimeProvider(new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero)));
+                services.AddSingleton<TimeProvider>(Clock);
                 services.AddSingleton<IStartupFilter, CustomerBookingTestStartupFilter>();
             });
         }
     }
 
-    public sealed class RecordingBookingStore : IBookingStore, ICoordinatorBookingStore
+    public sealed class RecordingBookingStore :
+        IBookingStore,
+        ICoordinatorBookingStore,
+        ICustomerBookingStore
     {
         private readonly List<Booking> _coordinatorBookings = [];
 
         public Booking? Booking { get; set; }
         public List<BookingStatusHistory> History { get; } = [];
+        public List<Booking> CustomerBookings { get; } = [];
 
         public Task SaveAsync(Booking booking, CancellationToken cancellationToken)
         {
@@ -317,6 +536,13 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
 
         public Task<Booking?> FindByIdAsync(Guid bookingId, CancellationToken cancellationToken) =>
             Task.FromResult(_coordinatorBookings.SingleOrDefault(booking => booking.Id == bookingId));
+
+        public Task<Booking?> FindForCustomerByReferenceAsync(
+            string customerId,
+            string reference,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(CustomerBookings.SingleOrDefault(booking =>
+                booking.CustomerId == customerId && booking.Reference == reference));
 
         public Task SaveStatusChangeAsync(
             Booking booking,
@@ -369,9 +595,11 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         }
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    public sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => utcNow;
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 }
 

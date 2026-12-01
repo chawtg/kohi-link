@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KohiLink.Infrastructure.Bookings;
 
-public sealed class EfBookingStore : IBookingStore, ICoordinatorBookingStore, ICustomerBookingReader
+public sealed class EfBookingStore :
+    IBookingStore,
+    ICoordinatorBookingStore,
+    ICustomerBookingReader,
+    ICustomerBookingStore
 {
     private readonly KohiLinkIdentityDbContext _dbContext;
 
@@ -53,6 +57,14 @@ public sealed class EfBookingStore : IBookingStore, ICoordinatorBookingStore, IC
         _dbContext.Bookings
             .Include(booking => booking.Items)
             .SingleOrDefaultAsync(booking => booking.Id == bookingId, cancellationToken);
+
+    public Task<Booking?> FindForCustomerByReferenceAsync(
+        string customerId,
+        string reference,
+        CancellationToken cancellationToken) =>
+        _dbContext.Bookings.SingleOrDefaultAsync(
+            booking => booking.CustomerId == customerId && booking.Reference == reference,
+            cancellationToken);
 
     public async Task SaveStatusChangeAsync(
         Booking booking,

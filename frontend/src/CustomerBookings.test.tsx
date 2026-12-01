@@ -18,18 +18,24 @@ describe('CustomerBookings', () => {
         pickupDate: '2026-12-10',
         slot: 'Afternoon',
         status: 'Assigned',
+        canCancel: true,
+        cancellationUnavailableMessage: null,
       },
       {
         reference: 'KL-MIDDLE',
         pickupDate: '2026-12-09',
         slot: 'Morning',
         status: 'Collected',
+        canCancel: false,
+        cancellationUnavailableMessage: 'This booking cannot be cancelled.',
       },
       {
         reference: 'KL-OLDEST',
         pickupDate: '2026-12-08',
         slot: 'Afternoon',
         status: 'Requested',
+        canCancel: true,
+        cancellationUnavailableMessage: null,
       },
     ]))
 
@@ -61,12 +67,16 @@ describe('CustomerBookings', () => {
         pickupDate: '2026-12-10',
         slot: 'Morning',
         status: 'Assigned',
+        canCancel: true,
+        cancellationUnavailableMessage: null,
       }]))
       .mockResolvedValueOnce(Response.json([{
         reference: 'KL-12345678',
         pickupDate: '2026-12-10',
         slot: 'Morning',
         status: 'Collected',
+        canCancel: false,
+        cancellationUnavailableMessage: 'This booking cannot be cancelled.',
       }]))
 
     render(<CustomerBookings apiBaseUrl="" />)
@@ -89,5 +99,67 @@ describe('CustomerBookings', () => {
       'href',
       '#book-a-pickup',
     )
+  })
+
+  it('cancels a booking after confirmation and updates its status', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json([{
+        reference: 'KL-12345678',
+        pickupDate: '2026-12-10',
+        slot: 'Morning',
+        status: 'Assigned',
+        canCancel: true,
+        cancellationUnavailableMessage: null,
+      }]))
+      .mockResolvedValueOnce(Response.json({ status: 'Cancelled' }))
+
+    render(<CustomerBookings apiBaseUrl="" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument()
+    expect(screen.getByText('This booking is already cancelled.')).toBeInTheDocument()
+    expect(confirm).toHaveBeenCalledWith('Cancel pickup KL-12345678?')
+    expect(fetch).toHaveBeenLastCalledWith('/api/bookings/KL-12345678/cancel', {
+      method: 'POST',
+      credentials: 'include',
+    })
+  })
+
+  it('does not send a cancellation request when confirmation is declined', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([{
+      reference: 'KL-12345678',
+      pickupDate: '2026-12-10',
+      slot: 'Morning',
+      status: 'Assigned',
+      canCancel: true,
+      cancellationUnavailableMessage: null,
+    }]))
+
+    render(<CustomerBookings apiBaseUrl="" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+
+    expect(screen.getByText('Assigned')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the coordinator guidance instead of a cancel action when ineligible', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([{
+      reference: 'KL-12345678',
+      pickupDate: '2026-12-10',
+      slot: 'Morning',
+      status: 'Failed',
+      canCancel: false,
+      cancellationUnavailableMessage:
+        'Failed bookings cannot be cancelled. You can reschedule this booking or contact the coordinator.',
+    }]))
+
+    render(<CustomerBookings apiBaseUrl="" />)
+
+    expect(await screen.findByText(/Failed bookings cannot be cancelled/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
   })
 })

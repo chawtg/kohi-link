@@ -6,7 +6,9 @@ public sealed record CustomerBookingSummary(
     string Reference,
     DateOnly PickupDate,
     string Slot,
-    BookingStatus Status);
+    BookingStatus Status,
+    bool CanCancel = false,
+    string? CancellationUnavailableMessage = null);
 
 public interface ICustomerBookingReader
 {
@@ -15,10 +17,31 @@ public interface ICustomerBookingReader
         CancellationToken cancellationToken);
 }
 
-public sealed class ListCustomerBookingsHandler(ICustomerBookingReader bookingReader)
+public sealed class ListCustomerBookingsHandler(
+    ICustomerBookingReader bookingReader,
+    BookingRules rules,
+    TimeProvider timeProvider)
 {
-    public Task<IReadOnlyList<CustomerBookingSummary>> HandleAsync(
+    public async Task<IReadOnlyList<CustomerBookingSummary>> HandleAsync(
         string customerId,
-        CancellationToken cancellationToken) =>
-        bookingReader.ListForCustomerAsync(customerId, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var bookings = await bookingReader.ListForCustomerAsync(customerId, cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        return bookings
+            .Select(booking =>
+            {
+                var eligibility = CustomerBookingCancellationPolicy.Evaluate(
+                    booking.Status,
+                    booking.PickupDate,
+                    now,
+                    rules.BookingLeadHours);
+                return booking with
+                {
+                    CanCancel = eligibility.CanCancel,
+                    CancellationUnavailableMessage = eligibility.Message
+                };
+            })
+            .ToArray();
+    }
 }

@@ -11,6 +11,7 @@ builder.Services.AddScoped<ListDriversHandler>();
 builder.Services.AddScoped<ChangeTemporaryPasswordHandler>();
 builder.Services.AddScoped<SignInHandler>();
 builder.Services.AddScoped<CreateBookingHandler>();
+builder.Services.AddScoped<CancelCustomerBookingHandler>();
 builder.Services.AddScoped<ListCoordinatorBookingsHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
 builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
@@ -22,7 +23,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddKohiLinkInfrastructure(builder.Configuration);
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+    policy
+        .WithOrigins(allowedOrigins)
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        .AllowCredentials()));
 
 var app = builder.Build();
 
