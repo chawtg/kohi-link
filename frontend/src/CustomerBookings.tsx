@@ -5,6 +5,8 @@ type CustomerBooking = {
   pickupDate: string
   slot: string
   status: string
+  canCancel: boolean
+  cancellationUnavailableMessage: string | null
 }
 
 type CustomerBookingsProps = {
@@ -23,6 +25,8 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [cancellationError, setCancellationError] = useState('')
+  const [cancellingReference, setCancellingReference] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -56,12 +60,49 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
     setRefreshVersion((current) => current + 1)
   }
 
+  async function cancelBooking(booking: CustomerBooking) {
+    if (!window.confirm(`Cancel pickup ${booking.reference}?`)) return
+
+    setCancellationError('')
+    setCancellingReference(booking.reference)
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/api/bookings/${encodeURIComponent(booking.reference)}/cancel`,
+        { method: 'POST', credentials: 'include' },
+      )
+      if (!response.ok) {
+        const problem = await response.json() as { detail?: string }
+        throw new Error(problem.detail ?? 'Could not cancel this pickup. Please try again.')
+      }
+
+      setBookings((current) => current.map((currentBooking) =>
+        currentBooking.reference === booking.reference
+          ? {
+            ...currentBooking,
+            status: 'Cancelled',
+            canCancel: false,
+            cancellationUnavailableMessage: 'This booking is already cancelled.',
+          }
+          : currentBooking,
+      ))
+    } catch (cancelError) {
+      setCancellationError(
+        cancelError instanceof Error
+          ? cancelError.message
+          : 'Could not cancel this pickup. Please try again.',
+      )
+    } finally {
+      setCancellingReference(null)
+    }
+  }
+
   return (
     <section aria-labelledby="my-bookings-heading">
       <h2 id="my-bookings-heading">My bookings</h2>
       <button type="button" disabled={loading} onClick={refreshBookings}>Refresh</button>
       {loading && <p role="status">Loading bookings…</p>}
       {error && <p role="alert">{error}</p>}
+      {cancellationError && <p role="alert">{cancellationError}</p>}
       {!loading && !error && bookings.length === 0 && (
         <p>
           No bookings yet. <a href="#book-a-pickup">Book a pickup</a>
@@ -75,6 +116,7 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
               <th scope="col">Pickup date</th>
               <th scope="col">Time slot</th>
               <th scope="col">Status</th>
+              <th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -84,6 +126,19 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
                 <td>{formatPickupDate(booking.pickupDate)}</td>
                 <td>{booking.slot}</td>
                 <td>{booking.status}</td>
+                <td>
+                  {booking.canCancel
+                    ? (
+                      <button
+                        type="button"
+                        disabled={cancellingReference === booking.reference}
+                        onClick={() => void cancelBooking(booking)}
+                      >
+                        {cancellingReference === booking.reference ? 'Cancelling…' : 'Cancel'}
+                      </button>
+                    )
+                    : booking.cancellationUnavailableMessage}
+                </td>
               </tr>
             ))}
           </tbody>

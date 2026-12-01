@@ -19,7 +19,9 @@ public sealed record CustomerBookingResponse(
     string Reference,
     DateOnly PickupDate,
     string Slot,
-    string Status);
+    string Status,
+    bool CanCancel,
+    string? CancellationUnavailableMessage);
 
 public static class CustomerBookingEndpoints
 {
@@ -38,10 +40,58 @@ public static class CustomerBookingEndpoints
                 booking.Reference,
                 booking.PickupDate,
                 booking.Slot,
-                booking.Status == BookingStatus.EnRoute ? "En route" : booking.Status.ToString())));
+                booking.Status == BookingStatus.EnRoute ? "En route" : booking.Status.ToString(),
+                booking.CanCancel,
+                booking.CancellationUnavailableMessage)));
         })
         .RequireAuthorization(IdentityPolicies.CustomerOnly)
         .WithName("ListCustomerBookings")
+        .WithTags("Bookings");
+
+        endpoints.MapPost("/api/bookings/{reference}/cancel", async (
+            string reference,
+            ClaimsPrincipal user,
+            CancelCustomerBookingHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            var customerId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(customerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            CancelCustomerBookingResult result;
+            try
+            {
+                result = await handler.HandleAsync(
+                    new CancelCustomerBookingCommand(customerId, reference),
+                    cancellationToken);
+            }
+            catch (BookingConcurrencyException exception)
+            {
+                return Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Pickup was changed",
+                    Detail = exception.Message
+                });
+            }
+
+            return result.Status switch
+            {
+                CancelCustomerBookingStatus.Cancelled => Results.Ok(new { status = "Cancelled" }),
+                CancelCustomerBookingStatus.NotFound => Results.NotFound(),
+                CancelCustomerBookingStatus.NotAvailable => Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Pickup cannot be cancelled",
+                    Detail = result.Message
+                }),
+                _ => throw new InvalidOperationException("Unknown booking cancellation result.")
+            };
+        })
+        .RequireAuthorization(IdentityPolicies.CustomerOnly)
+        .WithName("CancelCustomerBooking")
         .WithTags("Bookings");
 
         endpoints.MapPost("/api/bookings", async (

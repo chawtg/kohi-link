@@ -96,9 +96,6 @@ public sealed class CreateBookingHandler(
     IBookingStore bookingStore,
     TimeProvider timeProvider)
 {
-    private static readonly TimeZoneInfo AucklandTimeZone =
-        TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland");
-
     public async Task<CreateBookingResult> HandleAsync(
         CreateBookingCommand command,
         CancellationToken cancellationToken)
@@ -238,15 +235,11 @@ public sealed class CreateBookingHandler(
         return errors;
     }
 
-    private bool IsTooSoon(DateOnly pickupDate)
-    {
-        var earliestPickup = TimeZoneInfo.ConvertTime(
-            timeProvider.GetUtcNow().AddHours(rules.BookingLeadHours),
-            AucklandTimeZone);
-        var pickupStart = pickupDate.ToDateTime(new TimeOnly(9, 0), DateTimeKind.Unspecified);
-        var earliestPickupLocal = DateTime.SpecifyKind(earliestPickup.DateTime, DateTimeKind.Unspecified);
-        return pickupStart < earliestPickupLocal;
-    }
+    private bool IsTooSoon(DateOnly pickupDate) =>
+        !BookingTimeRules.IsWithinLeadTime(
+            pickupDate,
+            timeProvider.GetUtcNow(),
+            rules.BookingLeadHours);
 
     private static CreateBookingResult Failure(string field, string message) =>
         CreateBookingResult.Failure(new Dictionary<string, string[]> { [field] = [message] });
