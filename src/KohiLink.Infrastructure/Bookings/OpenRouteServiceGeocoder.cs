@@ -9,7 +9,7 @@ public sealed class OpenRouteServiceOptions
 {
     public const string SectionName = "Geocoding:OpenRouteService";
 
-    public string BaseAddress { get; set; } = "https://api.openrouteservice.org/";
+    public string BaseAddress { get; set; } = "https://api.heigit.org/pelias/v1/";
     public string ApiKey { get; set; } = string.Empty;
 }
 
@@ -111,8 +111,7 @@ public sealed class OpenRouteServiceGeocoder(
         {
             using var request = new HttpRequestMessage(
                 HttpMethod.Get,
-                $"geocode/search?text={Uri.EscapeDataString(address)}&size=10");
-            request.Headers.TryAddWithoutValidation("Authorization", options.Value.ApiKey);
+                $"search?text={Uri.EscapeDataString(address)}&size=10&api_key={Uri.EscapeDataString(options.Value.ApiKey)}");
 
             HttpResponseMessage response;
             try

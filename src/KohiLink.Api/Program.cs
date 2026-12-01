@@ -11,6 +11,9 @@ builder.Services.AddScoped<ListDriversHandler>();
 builder.Services.AddScoped<ChangeTemporaryPasswordHandler>();
 builder.Services.AddScoped<SignInHandler>();
 builder.Services.AddScoped<CreateBookingHandler>();
+builder.Services.AddScoped<ListCoordinatorBookingsHandler>();
+builder.Services.AddScoped<GetCoordinatorBookingHandler>();
+builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
 var bookingRules = builder.Configuration.GetSection("BusinessRules").Get<BookingRules>()
     ?? throw new InvalidOperationException("BusinessRules must be configured.");
 builder.Services.AddSingleton(bookingRules);
@@ -31,6 +34,7 @@ app.MapDriverAccounts();
 app.MapTemporaryPasswordChange();
 app.MapSignIn();
 app.MapCustomerBookings();
+app.MapCoordinatorBookings();
 
 if (!app.Environment.IsEnvironment("Testing"))
 {

@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddScoped<ISignInStore, IdentitySignInStore>();
         services.AddScoped<ITemporaryPasswordChangeStore, IdentityTemporaryPasswordChangeStore>();
         services.AddScoped<IBookingStore, EfBookingStore>();
+        services.AddScoped<ICoordinatorBookingStore, EfBookingStore>();
         services.AddScoped<IdentityCoordinatorBootstrapper>();
         return services;
     }

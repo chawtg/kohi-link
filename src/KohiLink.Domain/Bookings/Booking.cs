@@ -16,6 +16,7 @@ public sealed class Booking
     public string Slot { get; private set; }
     public string ContactNumber { get; private set; }
     public BookingStatus Status { get; private set; }
+    public long RowVersion { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public IReadOnlyCollection<BookingItem> Items => _items;
 
@@ -59,5 +60,17 @@ public sealed class Booking
         Status = BookingStatus.Requested;
         CreatedAt = createdAt;
         _items.AddRange(items);
+    }
+
+    public void ChangeStatus(BookingStatus newStatus)
+    {
+        if (!StatusTransitions.IsAllowed(Status, newStatus))
+        {
+            throw new InvalidOperationException(
+                $"A booking cannot transition from {Status} to {newStatus}.");
+        }
+
+        Status = newStatus;
+        RowVersion = checked(RowVersion + 1);
     }
 }

@@ -187,9 +187,11 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IBookingStore>();
+                services.RemoveAll<ICoordinatorBookingStore>();
                 services.RemoveAll<IAddressGeocoder>();
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<IBookingStore>(Store);
+                services.AddSingleton<ICoordinatorBookingStore>(Store);
                 services.AddSingleton<IAddressGeocoder>(Geocoder);
                 services.AddSingleton<TimeProvider>(
                     new FixedTimeProvider(new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero)));
@@ -198,13 +200,64 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         }
     }
 
-    public sealed class RecordingBookingStore : IBookingStore
+    public sealed class RecordingBookingStore : IBookingStore, ICoordinatorBookingStore
     {
+        private readonly List<Booking> _coordinatorBookings = [];
+
         public Booking? Booking { get; set; }
+        public List<BookingStatusHistory> History { get; } = [];
 
         public Task SaveAsync(Booking booking, CancellationToken cancellationToken)
         {
             Booking = booking;
+            return Task.CompletedTask;
+        }
+
+        public void ResetCoordinatorBookings(params Booking[] bookings)
+        {
+            _coordinatorBookings.Clear();
+            _coordinatorBookings.AddRange(bookings);
+            History.Clear();
+        }
+
+        public Task<IReadOnlyList<Booking>> ListAsync(
+            BookingStatus? status,
+            DateOnly? pickupDate,
+            string? suburb,
+            CancellationToken cancellationToken)
+        {
+            IEnumerable<Booking> bookings = _coordinatorBookings;
+            if (status.HasValue)
+            {
+                bookings = bookings.Where(booking => booking.Status == status.Value);
+            }
+
+            if (pickupDate.HasValue)
+            {
+                bookings = bookings.Where(booking => booking.PickupDate == pickupDate.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(suburb))
+            {
+                bookings = bookings.Where(booking =>
+                    string.Equals(booking.Suburb, suburb, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return Task.FromResult<IReadOnlyList<Booking>>(bookings
+                .OrderBy(booking => booking.PickupDate)
+                .ThenBy(booking => booking.Reference)
+                .ToArray());
+        }
+
+        public Task<Booking?> FindByIdAsync(Guid bookingId, CancellationToken cancellationToken) =>
+            Task.FromResult(_coordinatorBookings.SingleOrDefault(booking => booking.Id == bookingId));
+
+        public Task SaveStatusChangeAsync(
+            Booking booking,
+            BookingStatusHistory history,
+            CancellationToken cancellationToken)
+        {
+            History.Add(history);
             return Task.CompletedTask;
         }
     }
