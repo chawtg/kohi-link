@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import ChangeTemporaryPasswordForm from './ChangeTemporaryPasswordForm'
 import CustomerBookingForm from './CustomerBookingForm'
+import CustomerBookings from './CustomerBookings'
 import CoordinatorBookings from './CoordinatorBookings'
 import DriverManagement from './DriverManagement'
 import RegistrationForm from './RegistrationForm'
@@ -108,8 +109,13 @@ export default function App() {
     return (
       <main>
         <h1>KohiLink</h1>
-        <h2>{roleHome(role)}</h2>
-        {role === 'Customer' && <CustomerBookingForm apiBaseUrl={apiBaseUrl} />}
+        {role !== 'Customer' && <h2>{roleHome(role)}</h2>}
+        {role === 'Customer' && (
+          <>
+            <CustomerBookings apiBaseUrl={apiBaseUrl} />
+            <CustomerBookingForm apiBaseUrl={apiBaseUrl} />
+          </>
+        )}
         {role === 'Coordinator' && (
           <>
             <CoordinatorBookings apiBaseUrl={apiBaseUrl} />

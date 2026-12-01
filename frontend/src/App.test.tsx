@@ -75,11 +75,13 @@ describe('App', () => {
   })
 
   it('shows the booking form to a signed-in customer', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
-      Response.json({ role: 'Customer' }),
-    ))
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ role: 'Customer' }))
+      .mockResolvedValueOnce(Response.json([])))
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'Book a pickup' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: 'Book a pickup' })).toHaveLength(1)
   })
 })

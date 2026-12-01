@@ -5,14 +5,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KohiLink.Infrastructure.Bookings;
 
-public sealed class EfBookingStore(KohiLinkIdentityDbContext dbContext) :
-    IBookingStore,
-    ICoordinatorBookingStore
+public sealed class EfBookingStore : IBookingStore, ICoordinatorBookingStore
 {
+    private readonly KohiLinkIdentityDbContext _dbContext;
+
+    public EfBookingStore(KohiLinkIdentityDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
     public async Task SaveAsync(Booking booking, CancellationToken cancellationToken)
     {
-        await dbContext.Bookings.AddAsync(booking, cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await _dbContext.Bookings.AddAsync(booking, cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<Booking>> ListAsync(
@@ -21,7 +26,7 @@ public sealed class EfBookingStore(KohiLinkIdentityDbContext dbContext) :
         string? suburb,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.Bookings.AsNoTracking().AsQueryable();
+        var query = _dbContext.Bookings.AsNoTracking().AsQueryable();
         if (status.HasValue)
         {
             query = query.Where(booking => booking.Status == status.Value);
@@ -45,7 +50,7 @@ public sealed class EfBookingStore(KohiLinkIdentityDbContext dbContext) :
     }
 
     public Task<Booking?> FindByIdAsync(Guid bookingId, CancellationToken cancellationToken) =>
-        dbContext.Bookings
+        _dbContext.Bookings
             .Include(booking => booking.Items)
             .SingleOrDefaultAsync(booking => booking.Id == bookingId, cancellationToken);
 
@@ -54,11 +59,11 @@ public sealed class EfBookingStore(KohiLinkIdentityDbContext dbContext) :
         BookingStatusHistory history,
         CancellationToken cancellationToken)
     {
-        dbContext.Bookings.Update(booking);
-        await dbContext.BookingStatusHistory.AddAsync(history, cancellationToken);
+        _dbContext.Bookings.Update(booking);
+        await _dbContext.BookingStatusHistory.AddAsync(history, cancellationToken);
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException exception)
         {
