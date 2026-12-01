@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using KohiLink.Domain.Bookings;
+using KohiLink.Domain.Fleet;
 
 namespace KohiLink.Infrastructure.Identity;
 
@@ -11,6 +12,7 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<BookingItem> BookingItems => Set<BookingItem>();
     public DbSet<BookingStatusHistory> BookingStatusHistory => Set<BookingStatusHistory>();
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -74,6 +76,23 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(history => history.ChangedById).HasMaxLength(450).IsRequired();
             entity.Property(history => history.ChangedAt).IsRequired();
             entity.Property(history => history.Note).HasMaxLength(500);
+        });
+
+        builder.Entity<Vehicle>(entity =>
+        {
+            entity.ToTable("vehicles", table =>
+            {
+                table.HasCheckConstraint("CK_vehicles_MaxLoadKg_Positive", "\"MaxLoadKg\" > 0");
+                table.HasCheckConstraint(
+                    "CK_vehicles_CargoVolumeM3_Positive",
+                    "\"CargoVolumeM3\" > 0");
+            });
+            entity.HasKey(vehicle => vehicle.Id);
+            entity.HasIndex(vehicle => vehicle.Registration).IsUnique();
+            entity.Property(vehicle => vehicle.Registration).HasMaxLength(20).IsRequired();
+            entity.Property(vehicle => vehicle.MaxLoadKg).IsRequired();
+            entity.Property(vehicle => vehicle.CargoVolumeM3).IsRequired();
+            entity.Property(vehicle => vehicle.IsAvailable).IsRequired();
         });
 
         builder.Entity<KohiLinkIdentityUser>()

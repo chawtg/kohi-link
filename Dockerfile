@@ -18,6 +18,8 @@ RUN dotnet publish src/KohiLink.Api/KohiLink.Api.csproj -c Release -o /app/publi
 # ---- Runtime stage: a small image with only what is needed to run
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
+RUN mkdir -p /home/app/.aspnet/DataProtection-Keys \
+    && chown -R $APP_UID /home/app/.aspnet
 COPY --from=build /app/publish .
 
 # The PORT variable (set by the host) overrides this default; see Program.cs

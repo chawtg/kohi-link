@@ -1,6 +1,7 @@
 using KohiLink.Api.Endpoints;
 using KohiLink.Application.Accounts;
 using KohiLink.Application.Bookings;
+using KohiLink.Application.Fleet;
 using KohiLink.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,6 +14,9 @@ builder.Services.AddScoped<SignInHandler>();
 builder.Services.AddScoped<CreateBookingHandler>();
 builder.Services.AddScoped<CancelCustomerBookingHandler>();
 builder.Services.AddScoped<ListCoordinatorBookingsHandler>();
+builder.Services.AddScoped<CreateVehicleHandler>();
+builder.Services.AddScoped<UpdateVehicleHandler>();
+builder.Services.AddScoped<ListVehiclesHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
 builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
 builder.Services.AddScoped<ListCustomerBookingsHandler>();
@@ -41,6 +45,7 @@ app.MapTemporaryPasswordChange();
 app.MapSignIn();
 app.MapCustomerBookings();
 app.MapCoordinatorBookings();
+app.MapVehicles();
 
 if (!app.Environment.IsEnvironment("Testing"))
 {

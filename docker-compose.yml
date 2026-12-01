@@ -28,6 +28,9 @@ services:
       PORT: "8080"
       ConnectionStrings__Default: Host=db;Port=5432;Database=kohilink;Username=kohilink;Password=kohilink_dev
       Cors__AllowedOrigins__0: http://localhost:5173
+      DataProtection__KeysPath: /home/app/.aspnet/DataProtection-Keys
+    volumes:
+      - api-data-protection:/home/app/.aspnet/DataProtection-Keys
     ports:
       - "8080:8080"
 
@@ -45,3 +48,4 @@ services:
 
 volumes:
   db-data:
+  api-data-protection:

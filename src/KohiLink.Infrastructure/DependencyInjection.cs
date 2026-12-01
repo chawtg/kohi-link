@@ -1,9 +1,12 @@
 using KohiLink.Application.Accounts;
 using KohiLink.Application.Bookings;
+using KohiLink.Application.Fleet;
 using KohiLink.Infrastructure.Bookings;
+using KohiLink.Infrastructure.Fleet;
 using KohiLink.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +23,15 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        var dataProtectionKeysPath = configuration["DataProtection:KeysPath"];
+        if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+        {
+            Directory.CreateDirectory(dataProtectionKeysPath);
+            services.AddDataProtection()
+                .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath))
+                .SetApplicationName("KohiLink");
+        }
+
         services.AddDbContext<KohiLinkIdentityDbContext>(options =>
         {
             var connectionString = configuration.GetConnectionString("Default")
@@ -108,6 +120,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerBookingReader, EfBookingStore>();
         services.AddScoped<ICustomerBookingStore, EfBookingStore>();
         services.AddScoped<ICoordinatorBookingStore, EfBookingStore>();
+        services.AddScoped<IVehicleStore, EfVehicleStore>();
         services.AddScoped<IdentityCoordinatorBootstrapper>();
         return services;
     }
