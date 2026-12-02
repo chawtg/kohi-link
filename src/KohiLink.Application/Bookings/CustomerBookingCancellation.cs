@@ -49,6 +49,11 @@ public interface ICustomerBookingStore
         Booking booking,
         BookingStatusHistory history,
         CancellationToken cancellationToken);
+
+    Task SaveRescheduledStatusChangeAsync(
+        Booking booking,
+        BookingStatusHistory history,
+        CancellationToken cancellationToken);
 }
 
 public enum CancelCustomerBookingStatus

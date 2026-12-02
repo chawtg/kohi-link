@@ -21,7 +21,10 @@ public sealed record CustomerBookingResponse(
     string Slot,
     string Status,
     bool CanCancel,
-    string? CancellationUnavailableMessage);
+    string? CancellationUnavailableMessage,
+    bool CanReschedule,
+    string? ReschedulingUnavailableMessage);
+public sealed record RescheduleCustomerBookingRequest(DateOnly PickupDate, string? Slot);
 
 public static class CustomerBookingEndpoints
 {
@@ -42,7 +45,9 @@ public static class CustomerBookingEndpoints
                 booking.Slot,
                 booking.Status == BookingStatus.EnRoute ? "En route" : booking.Status.ToString(),
                 booking.CanCancel,
-                booking.CancellationUnavailableMessage)));
+                booking.CancellationUnavailableMessage,
+                booking.CanReschedule,
+                booking.ReschedulingUnavailableMessage)));
         })
         .RequireAuthorization(IdentityPolicies.CustomerOnly)
         .WithName("ListCustomerBookings")
@@ -92,6 +97,60 @@ public static class CustomerBookingEndpoints
         })
         .RequireAuthorization(IdentityPolicies.CustomerOnly)
         .WithName("CancelCustomerBooking")
+        .WithTags("Bookings");
+
+        endpoints.MapPost("/api/bookings/{reference}/reschedule", async (
+            string reference,
+            RescheduleCustomerBookingRequest request,
+            ClaimsPrincipal user,
+            RescheduleCustomerBookingHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            var customerId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(customerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            RescheduleCustomerBookingResult result;
+            try
+            {
+                result = await handler.HandleAsync(
+                    new RescheduleCustomerBookingCommand(
+                        customerId,
+                        reference,
+                        request.PickupDate,
+                        request.Slot),
+                    cancellationToken);
+            }
+            catch (BookingConcurrencyException exception)
+            {
+                return Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Pickup was changed",
+                    Detail = exception.Message
+                });
+            }
+
+            return result.Status switch
+            {
+                RescheduleCustomerBookingStatus.Rescheduled =>
+                    Results.Ok(new { status = "Rescheduled" }),
+                RescheduleCustomerBookingStatus.NotFound => Results.NotFound(),
+                RescheduleCustomerBookingStatus.NotAvailable => Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Pickup cannot be rescheduled",
+                    Detail = result.Message
+                }),
+                RescheduleCustomerBookingStatus.InvalidRequest =>
+                    Results.ValidationProblem(result.Errors),
+                _ => throw new InvalidOperationException("Unknown booking rescheduling result.")
+            };
+        })
+        .RequireAuthorization(IdentityPolicies.CustomerOnly)
+        .WithName("RescheduleCustomerBooking")
         .WithTags("Bookings");
 
         endpoints.MapPost("/api/bookings", async (

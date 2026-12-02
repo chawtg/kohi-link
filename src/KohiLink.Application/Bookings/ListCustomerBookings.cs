@@ -8,7 +8,9 @@ public sealed record CustomerBookingSummary(
     string Slot,
     BookingStatus Status,
     bool CanCancel = false,
-    string? CancellationUnavailableMessage = null);
+    string? CancellationUnavailableMessage = null,
+    bool CanReschedule = false,
+    string? ReschedulingUnavailableMessage = null);
 
 public interface ICustomerBookingReader
 {
@@ -36,10 +38,17 @@ public sealed class ListCustomerBookingsHandler(
                     booking.PickupDate,
                     now,
                     rules.BookingLeadHours);
+                var reschedulingEligibility = CustomerBookingReschedulingPolicy.Evaluate(
+                    booking.Status,
+                    booking.PickupDate,
+                    now,
+                    rules.BookingLeadHours);
                 return booking with
                 {
                     CanCancel = eligibility.CanCancel,
-                    CancellationUnavailableMessage = eligibility.Message
+                    CancellationUnavailableMessage = eligibility.Message,
+                    CanReschedule = reschedulingEligibility.CanReschedule,
+                    ReschedulingUnavailableMessage = reschedulingEligibility.Message
                 };
             })
             .ToArray();

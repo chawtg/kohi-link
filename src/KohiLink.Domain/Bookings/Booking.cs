@@ -108,4 +108,12 @@ public sealed class Booking
         FailureNote = reason == PickupFailureReason.Other ? trimmedNote : null;
         ChangeStatus(BookingStatus.Failed);
     }
+
+    public void Reschedule(DateOnly pickupDate, string slot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(slot);
+        ChangeStatus(BookingStatus.Rescheduled);
+        PickupDate = pickupDate;
+        Slot = slot;
+    }
 }

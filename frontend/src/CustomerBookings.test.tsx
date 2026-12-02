@@ -20,6 +20,8 @@ describe('CustomerBookings', () => {
         status: 'Assigned',
         canCancel: true,
         cancellationUnavailableMessage: null,
+        canReschedule: true,
+        reschedulingUnavailableMessage: null,
       },
       {
         reference: 'KL-MIDDLE',
@@ -28,6 +30,8 @@ describe('CustomerBookings', () => {
         status: 'Collected',
         canCancel: false,
         cancellationUnavailableMessage: 'This booking cannot be cancelled.',
+        canReschedule: false,
+        reschedulingUnavailableMessage: 'This booking cannot be rescheduled.',
       },
       {
         reference: 'KL-OLDEST',
@@ -36,6 +40,8 @@ describe('CustomerBookings', () => {
         status: 'Requested',
         canCancel: true,
         cancellationUnavailableMessage: null,
+        canReschedule: true,
+        reschedulingUnavailableMessage: null,
       },
     ]))
 
@@ -69,6 +75,8 @@ describe('CustomerBookings', () => {
         status: 'Assigned',
         canCancel: true,
         cancellationUnavailableMessage: null,
+        canReschedule: true,
+        reschedulingUnavailableMessage: null,
       }]))
       .mockResolvedValueOnce(Response.json([{
         reference: 'KL-12345678',
@@ -77,6 +85,8 @@ describe('CustomerBookings', () => {
         status: 'Collected',
         canCancel: false,
         cancellationUnavailableMessage: 'This booking cannot be cancelled.',
+        canReschedule: false,
+        reschedulingUnavailableMessage: 'This booking cannot be rescheduled.',
       }]))
 
     render(<CustomerBookings apiBaseUrl="" />)
@@ -111,6 +121,8 @@ describe('CustomerBookings', () => {
         status: 'Assigned',
         canCancel: true,
         cancellationUnavailableMessage: null,
+        canReschedule: true,
+        reschedulingUnavailableMessage: null,
       }]))
       .mockResolvedValueOnce(Response.json({ status: 'Cancelled' }))
 
@@ -136,6 +148,8 @@ describe('CustomerBookings', () => {
       status: 'Assigned',
       canCancel: true,
       cancellationUnavailableMessage: null,
+      canReschedule: true,
+      reschedulingUnavailableMessage: null,
     }]))
 
     render(<CustomerBookings apiBaseUrl="" />)
@@ -155,11 +169,68 @@ describe('CustomerBookings', () => {
       canCancel: false,
       cancellationUnavailableMessage:
         'Failed bookings cannot be cancelled. You can reschedule this booking or contact the coordinator.',
+      canReschedule: true,
+      reschedulingUnavailableMessage: null,
     }]))
 
     render(<CustomerBookings apiBaseUrl="" />)
 
     expect(await screen.findByText(/Failed bookings cannot be cancelled/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+  })
+
+  it('reschedules a booking to the selected date and slot', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json([{
+        reference: 'KL-12345678',
+        pickupDate: '2026-12-10',
+        slot: 'Morning',
+        status: 'Assigned',
+        canCancel: true,
+        cancellationUnavailableMessage: null,
+        canReschedule: true,
+        reschedulingUnavailableMessage: null,
+      }]))
+      .mockResolvedValueOnce(Response.json({ status: 'Rescheduled' }))
+
+    render(<CustomerBookings apiBaseUrl="" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+    fireEvent.change(screen.getByLabelText('New pickup date'), {
+      target: { value: '2026-12-12' },
+    })
+    fireEvent.change(screen.getByLabelText('New time slot'), {
+      target: { value: 'Afternoon' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }))
+
+    expect(await screen.findByText('Rescheduled')).toBeInTheDocument()
+    expect(screen.getByText('12 Dec 2026')).toBeInTheDocument()
+    expect(screen.getByText('Afternoon')).toBeInTheDocument()
+    expect(fetch).toHaveBeenLastCalledWith('/api/bookings/KL-12345678/reschedule', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pickupDate: '2026-12-12', slot: 'Afternoon' }),
+    })
+  })
+
+  it('shows the coordinator guidance instead of a reschedule action after the cutoff', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([{
+      reference: 'KL-12345678',
+      pickupDate: '2026-12-10',
+      slot: 'Morning',
+      status: 'Assigned',
+      canCancel: false,
+      cancellationUnavailableMessage: 'The 48-hour cancellation window has passed.',
+      canReschedule: false,
+      reschedulingUnavailableMessage:
+        'The 48-hour rescheduling window has passed. Please contact the coordinator.',
+    }]))
+
+    render(<CustomerBookings apiBaseUrl="" />)
+
+    expect(await screen.findByText(/Please contact the coordinator/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).not.toBeInTheDocument()
   })
 })

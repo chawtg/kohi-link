@@ -121,6 +121,53 @@ public sealed class EfBookingStore :
         }
     }
 
+    public async Task SaveRescheduledStatusChangeAsync(
+        Booking booking,
+        BookingStatusHistory history,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var routeIds = await _dbContext.RouteStops
+            .AsNoTracking()
+            .Where(stop => stop.BookingId == booking.Id && stop.IsActive)
+            .Select(stop => stop.RouteId)
+            .ToArrayAsync(cancellationToken);
+        if (routeIds.Length > 0)
+        {
+            await _dbContext.RouteStops
+                .Where(stop => routeIds.Contains(stop.RouteId))
+                .ExecuteUpdateAsync(
+                    updates => updates.SetProperty(
+                        stop => stop.SequenceNumber,
+                        stop => -stop.SequenceNumber),
+                    cancellationToken);
+        }
+
+        var routes = await _dbContext.Routes
+            .Include(route => route.Stops)
+            .Where(route => routeIds.Contains(route.Id))
+            .ToArrayAsync(cancellationToken);
+        foreach (var route in routes)
+        {
+            route.RemoveStop(booking.Id);
+        }
+
+        _dbContext.Bookings.Update(booking);
+        await _dbContext.BookingStatusHistory.AddAsync(history, cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new BookingConcurrencyException(
+                "This pickup was changed by someone else. Reload and try again.",
+                exception);
+        }
+    }
+
     public async Task<IReadOnlyList<CustomerBookingSummary>> ListForCustomerAsync(
         string customerId,
         CancellationToken cancellationToken) =>

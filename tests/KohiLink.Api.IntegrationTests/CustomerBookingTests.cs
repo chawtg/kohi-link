@@ -258,6 +258,120 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         Assert.Equal("Cancelled", listedBooking.Status);
     }
 
+    [Theory]
+    [InlineData(BookingStatus.Requested)]
+    [InlineData(BookingStatus.Scheduled)]
+    [InlineData(BookingStatus.Assigned)]
+    [InlineData(BookingStatus.Failed)]
+    public async Task RescheduleBooking_EligibleStatus_ChangesPickupAndCanBeAccepted(
+        BookingStatus initialStatus)
+    {
+        var booking = CreateCancellableBooking(initialStatus);
+        _factory.Store.CustomerBookings.Add(booking);
+        _factory.Store.ResetCoordinatorBookings(booking);
+        using var customerClient = _factory.CreateClient();
+        await SignInAsAsync(customerClient, IdentityRoles.Customer);
+
+        var response = await customerClient.PostAsJsonAsync(
+            $"/api/bookings/{booking.Reference}/reschedule",
+            new RescheduleCustomerBookingRequest(new DateOnly(2026, 12, 10), "Afternoon"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(BookingStatus.Rescheduled, booking.Status);
+        Assert.Equal(new DateOnly(2026, 12, 10), booking.PickupDate);
+        Assert.Equal("Afternoon", booking.Slot);
+        Assert.Contains(_factory.Store.RescheduledBookings, item => item == booking.Id);
+        var rescheduleHistory = Assert.Single(_factory.Store.History);
+        Assert.Equal(initialStatus, rescheduleHistory.FromStatus);
+        Assert.Equal(BookingStatus.Rescheduled, rescheduleHistory.ToStatus);
+        Assert.Equal("customer-test-id", rescheduleHistory.ChangedById);
+
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        var listResponse = await coordinatorClient.GetAsync(
+            "/api/coordinator/bookings?status=Rescheduled");
+        var listedBookings = await listResponse.Content
+            .ReadFromJsonAsync<List<CoordinatorBookingListItem>>();
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        var listedBooking = Assert.Single(listedBookings!);
+        Assert.Equal(booking.Id, listedBooking.Id);
+
+        var acceptResponse = await coordinatorClient.PostAsync(
+            $"/api/coordinator/bookings/{booking.Id}/accept",
+            null);
+        Assert.Equal(HttpStatusCode.OK, acceptResponse.StatusCode);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+        Assert.Collection(
+            _factory.Store.History,
+            entry => Assert.Equal(BookingStatus.Rescheduled, entry.ToStatus),
+            entry => Assert.Equal(BookingStatus.Scheduled, entry.ToStatus));
+    }
+
+    [Fact]
+    public async Task RescheduleBooking_ExistingPickupPastCutoff_ReturnsCoordinatorMessage()
+    {
+        var booking = CreateCancellableBooking(BookingStatus.Scheduled);
+        _factory.Store.CustomerBookings.Add(booking);
+        _factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 20, 1, 0, TimeSpan.Zero);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/bookings/{booking.Reference}/reschedule",
+            new RescheduleCustomerBookingRequest(new DateOnly(2026, 12, 10), "Morning"));
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("Please contact the coordinator", body.RootElement.GetProperty("detail").GetString());
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+        Assert.Empty(_factory.Store.History);
+    }
+
+    [Fact]
+    public async Task RescheduleBooking_NewPickupLessThan48HoursAhead_ReturnsBookingLeadTimeMessage()
+    {
+        var booking = CreateCancellableBooking(BookingStatus.Requested);
+        _factory.Store.CustomerBookings.Add(booking);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/bookings/{booking.Reference}/reschedule",
+            new RescheduleCustomerBookingRequest(new DateOnly(2026, 12, 8), "Morning"));
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(
+            "Pickups must be booked at least 48 hours ahead",
+            body.RootElement.GetProperty("detail").GetString());
+        Assert.Equal(BookingStatus.Requested, booking.Status);
+        Assert.Empty(_factory.Store.History);
+    }
+
+    [Fact]
+    public async Task ListCustomerBookings_AfterCutoff_HidesRescheduleAndShowsCoordinatorMessage()
+    {
+        _factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 20, 1, 0, TimeSpan.Zero);
+        _factory.BookingReader.Bookings =
+        [
+            new CustomerBookingSummary(
+                "KL-TOOLATE1",
+                new DateOnly(2026, 12, 9),
+                "Morning",
+                BookingStatus.Assigned)
+        ];
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.GetAsync("/api/bookings");
+        var bookings = await response.Content.ReadFromJsonAsync<CustomerBookingResponse[]>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var booking = Assert.Single(bookings!);
+        Assert.False(booking.CanReschedule);
+        Assert.Contains("Please contact the coordinator", booking.ReschedulingUnavailableMessage!);
+    }
+
     [Fact]
     public async Task CancelBooking_OneMinuteAfterCutoff_ReturnsConflictWithoutChangingBooking()
     {
@@ -512,6 +626,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         public Booking? Booking { get; set; }
         public List<BookingStatusHistory> History { get; } = [];
         public List<Booking> CustomerBookings { get; } = [];
+        public List<Guid> RescheduledBookings { get; } = [];
 
         public Task SaveAsync(Booking booking, CancellationToken cancellationToken)
         {
@@ -601,6 +716,16 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             CancellationToken cancellationToken)
         {
             History.Add(history);
+            return Task.CompletedTask;
+        }
+
+        public Task SaveRescheduledStatusChangeAsync(
+            Booking booking,
+            BookingStatusHistory history,
+            CancellationToken cancellationToken)
+        {
+            History.Add(history);
+            RescheduledBookings.Add(booking.Id);
             return Task.CompletedTask;
         }
     }
