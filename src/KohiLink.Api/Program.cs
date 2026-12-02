@@ -24,6 +24,7 @@ builder.Services.AddScoped<ListManualPickupsHandler>();
 builder.Services.AddScoped<ListManualRouteDriversHandler>();
 builder.Services.AddScoped<ListCoordinatorRoutesHandler>();
 builder.Services.AddScoped<GetDriverRouteHandler>();
+builder.Services.AddScoped<UpdateDriverStopHandler>();
 builder.Services.AddScoped<AssignManualRouteHandler>();
 builder.Services.AddScoped<ReorderManualRouteHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();

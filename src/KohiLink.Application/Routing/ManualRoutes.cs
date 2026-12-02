@@ -33,6 +33,7 @@ public sealed record ManualRouteStop(
     int SequenceNumber,
     double Latitude,
     double Longitude,
+    DateTimeOffset? ArrivedAt,
     IReadOnlyList<ManualRouteItem> Items);
 
 public sealed record ManualRouteItem(string SizePreset, decimal WeightKg);
@@ -52,6 +53,8 @@ public sealed record ManualRouteAssignmentData(
     Route? ExistingRoute,
     IReadOnlyList<Booking> SelectedBookings,
     IReadOnlyList<Booking> ExistingBookings);
+
+public sealed record DriverStopUpdateData(RouteStop Stop, Booking Booking);
 
 public interface IManualRouteStore
 {
@@ -86,6 +89,17 @@ public interface IManualRouteStore
         CancellationToken cancellationToken);
 
     Task SaveRouteAsync(Route route, CancellationToken cancellationToken);
+
+    Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
+        string driverId,
+        DateOnly pickupDate,
+        Guid bookingId,
+        CancellationToken cancellationToken);
+
+    Task SaveDriverStopAsync(
+        DriverStopUpdateData data,
+        BookingStatusHistory? history,
+        CancellationToken cancellationToken);
 }
 
 public sealed record ListManualPickupsQuery(DateOnly PickupDate);
@@ -304,4 +318,87 @@ public sealed class ReorderManualRouteHandler(IManualRouteStore store)
         await store.SaveRouteAsync(route, cancellationToken);
         return ReorderManualRouteStatus.Saved;
     }
+}
+
+public enum DriverStopAction
+{
+    Start,
+    Arrive,
+    Collect
+}
+
+public sealed record UpdateDriverStopCommand(
+    string DriverId,
+    DateOnly PickupDate,
+    Guid BookingId,
+    DriverStopAction Action);
+
+public enum UpdateDriverStopStatus
+{
+    Succeeded,
+    NotFound,
+    InvalidTransition
+}
+
+public sealed class UpdateDriverStopHandler(
+    IManualRouteStore store,
+    TimeProvider timeProvider)
+{
+    public async Task<UpdateDriverStopStatus> HandleAsync(
+        UpdateDriverStopCommand command,
+        CancellationToken cancellationToken)
+    {
+        var data = await store.GetDriverStopForUpdateAsync(
+            command.DriverId,
+            command.PickupDate,
+            command.BookingId,
+            cancellationToken);
+        if (data is null)
+        {
+            return UpdateDriverStopStatus.NotFound;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        BookingStatusHistory? history = null;
+        switch (command.Action)
+        {
+            case DriverStopAction.Start when data.Booking.Status == BookingStatus.EnRoute:
+                return UpdateDriverStopStatus.Succeeded;
+            case DriverStopAction.Start when data.Booking.Status == BookingStatus.Assigned:
+                data.Booking.ChangeStatus(BookingStatus.EnRoute);
+                history = CreateHistory(data.Booking, BookingStatus.Assigned, command.DriverId, now);
+                break;
+            case DriverStopAction.Arrive when data.Booking.Status == BookingStatus.EnRoute:
+                if (data.Stop.ArrivedAt is null)
+                {
+                    data.Stop.RecordArrival(now);
+                }
+                else
+                {
+                    return UpdateDriverStopStatus.Succeeded;
+                }
+
+                break;
+            case DriverStopAction.Collect when data.Booking.Status == BookingStatus.EnRoute:
+                data.Booking.ChangeStatus(BookingStatus.Collected);
+                history = CreateHistory(data.Booking, BookingStatus.EnRoute, command.DriverId, now);
+                break;
+            case DriverStopAction.Collect when data.Booking.Status == BookingStatus.Collected:
+                return UpdateDriverStopStatus.Succeeded;
+            case DriverStopAction.Start or DriverStopAction.Arrive or DriverStopAction.Collect:
+                return UpdateDriverStopStatus.InvalidTransition;
+            default:
+                throw new InvalidOperationException("Unknown driver stop action.");
+        }
+
+        await store.SaveDriverStopAsync(data, history, cancellationToken);
+        return UpdateDriverStopStatus.Succeeded;
+    }
+
+    private static BookingStatusHistory CreateHistory(
+        Booking booking,
+        BookingStatus previousStatus,
+        string driverId,
+        DateTimeOffset changedAt) =>
+        new(booking.Id, previousStatus, booking.Status, driverId, changedAt);
 }

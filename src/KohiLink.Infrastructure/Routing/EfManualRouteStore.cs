@@ -183,6 +183,57 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
         }
     }
 
+    public async Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
+        string driverId,
+        DateOnly pickupDate,
+        Guid bookingId,
+        CancellationToken cancellationToken)
+    {
+        var route = await dbContext.Routes
+            .Include(item => item.Stops)
+            .SingleOrDefaultAsync(
+                item => item.DriverId == driverId
+                    && item.PickupDate == pickupDate
+                    && item.Status == RouteStatus.Approved,
+                cancellationToken);
+        var stop = route?.Stops.SingleOrDefault(
+            item => item.BookingId == bookingId && item.IsActive);
+        if (stop is null)
+        {
+            return null;
+        }
+
+        var booking = await dbContext.Bookings.SingleOrDefaultAsync(
+            item => item.Id == bookingId,
+            cancellationToken);
+        return booking is null ? null : new(stop, booking);
+    }
+
+    public async Task SaveDriverStopAsync(
+        DriverStopUpdateData data,
+        BookingStatusHistory? history,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if (history is not null)
+        {
+            await dbContext.BookingStatusHistory.AddAsync(history, cancellationToken);
+        }
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new ManualRouteConcurrencyException(
+                "This stop was changed by someone else. Reload and try again.",
+                exception);
+        }
+    }
+
     private async Task<ManualRouteView> BuildViewAsync(
         Route route,
         CancellationToken cancellationToken)
@@ -221,6 +272,7 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
                     stop.SequenceNumber,
                     booking.Latitude,
                     booking.Longitude,
+                    stop.ArrivedAt,
                     booking.Items.Select(item =>
                         new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
             })

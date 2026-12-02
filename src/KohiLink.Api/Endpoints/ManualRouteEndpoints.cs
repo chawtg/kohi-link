@@ -201,6 +201,72 @@ public static class ManualRouteEndpoints
         .WithTags("Driver route")
         .WithName("GetDriverRoute");
 
+        var driverStops = endpoints.MapGroup("/api/driver/route/stops/{bookingId:guid}")
+            .RequireAuthorization(IdentityPolicies.DriverOnly)
+            .WithTags("Driver route");
+        MapDriverStopAction(driverStops, "/start", DriverStopAction.Start, "StartDriverStop");
+        MapDriverStopAction(driverStops, "/arrive", DriverStopAction.Arrive, "ArriveAtDriverStop");
+        MapDriverStopAction(driverStops, "/collect", DriverStopAction.Collect, "CollectDriverStop");
+
         return endpoints;
+    }
+
+    private static void MapDriverStopAction(
+        RouteGroupBuilder endpoints,
+        string pattern,
+        DriverStopAction action,
+        string name)
+    {
+        endpoints.MapPost(pattern, async (
+            Guid bookingId,
+            DateOnly? date,
+            ClaimsPrincipal user,
+            UpdateDriverStopHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            if (!date.HasValue)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["date"] = ["A route date is required."]
+                });
+            }
+
+            var driverId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(driverId))
+            {
+                return Results.Unauthorized();
+            }
+
+            try
+            {
+                var result = await handler.HandleAsync(
+                    new UpdateDriverStopCommand(driverId, date.Value, bookingId, action),
+                    cancellationToken);
+                return result switch
+                {
+                    UpdateDriverStopStatus.Succeeded => Results.NoContent(),
+                    UpdateDriverStopStatus.NotFound => Results.NotFound(),
+                    UpdateDriverStopStatus.InvalidTransition => Results.Conflict(
+                        new ProblemDetails
+                        {
+                            Status = StatusCodes.Status409Conflict,
+                            Title = "Invalid stop transition",
+                            Detail = "The stop cannot be changed from its current status."
+                        }),
+                    _ => throw new InvalidOperationException("Unknown driver stop update result.")
+                };
+            }
+            catch (ManualRouteConcurrencyException exception)
+            {
+                return Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Stop was changed",
+                    Detail = exception.Message
+                });
+            }
+        })
+        .WithName(name);
     }
 }

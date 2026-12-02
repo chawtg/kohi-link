@@ -173,6 +173,7 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(stop => stop.BookingId).IsRequired();
             entity.Property(stop => stop.SequenceNumber).IsRequired();
             entity.Property(stop => stop.IsActive).IsRequired();
+            entity.Property(stop => stop.ArrivedAt).IsConcurrencyToken();
         });
 
         builder.Entity<KohiLinkIdentityUser>()
