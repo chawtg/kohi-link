@@ -1,9 +1,11 @@
 using KohiLink.Application.Accounts;
 using KohiLink.Application.Bookings;
 using KohiLink.Application.Fleet;
+using KohiLink.Application.Routing;
 using KohiLink.Infrastructure.Bookings;
 using KohiLink.Infrastructure.Fleet;
 using KohiLink.Infrastructure.Identity;
+using KohiLink.Infrastructure.Routing;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -122,6 +124,7 @@ public static class DependencyInjection
         services.AddScoped<ICoordinatorBookingStore, EfBookingStore>();
         services.AddScoped<IVehicleStore, EfVehicleStore>();
         services.AddScoped<IDriverShiftStore, EfDriverShiftStore>();
+        services.AddScoped<IManualRouteStore, EfManualRouteStore>();
         services.AddScoped<IdentityCoordinatorBootstrapper>();
         return services;
     }

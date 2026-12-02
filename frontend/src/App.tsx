@@ -3,6 +3,8 @@ import ChangeTemporaryPasswordForm from './ChangeTemporaryPasswordForm'
 import CustomerBookingForm from './CustomerBookingForm'
 import CustomerBookings from './CustomerBookings'
 import CoordinatorBookings from './CoordinatorBookings'
+import RouteManagement from './RouteManagement'
+import DriverRoute from './DriverRoute'
 import DriverManagement from './DriverManagement'
 import VehicleManagement from './VehicleManagement'
 import DriverShiftManagement from './DriverShiftManagement'
@@ -121,11 +123,13 @@ export default function App() {
         {role === 'Coordinator' && (
           <>
             <CoordinatorBookings apiBaseUrl={apiBaseUrl} />
+            <RouteManagement apiBaseUrl={apiBaseUrl} />
             <DriverManagement apiBaseUrl={apiBaseUrl} />
             <VehicleManagement apiBaseUrl={apiBaseUrl} />
             <DriverShiftManagement apiBaseUrl={apiBaseUrl} />
           </>
         )}
+        {role === 'Driver' && <DriverRoute apiBaseUrl={apiBaseUrl} />}
         <button disabled={signingOut} type="button" onClick={signOut}>
           {signingOut ? 'Signing out…' : 'Sign out'}
         </button>

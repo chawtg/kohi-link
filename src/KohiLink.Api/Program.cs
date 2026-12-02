@@ -2,6 +2,7 @@ using KohiLink.Api.Endpoints;
 using KohiLink.Application.Accounts;
 using KohiLink.Application.Bookings;
 using KohiLink.Application.Fleet;
+using KohiLink.Application.Routing;
 using KohiLink.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -19,6 +20,12 @@ builder.Services.AddScoped<UpdateVehicleHandler>();
 builder.Services.AddScoped<ListVehiclesHandler>();
 builder.Services.AddScoped<SetDriverShiftHandler>();
 builder.Services.AddScoped<ListDriverShiftsHandler>();
+builder.Services.AddScoped<ListManualPickupsHandler>();
+builder.Services.AddScoped<ListManualRouteDriversHandler>();
+builder.Services.AddScoped<ListCoordinatorRoutesHandler>();
+builder.Services.AddScoped<GetDriverRouteHandler>();
+builder.Services.AddScoped<AssignManualRouteHandler>();
+builder.Services.AddScoped<ReorderManualRouteHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
 builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
 builder.Services.AddScoped<ListCustomerBookingsHandler>();
@@ -49,6 +56,7 @@ app.MapCustomerBookings();
 app.MapCoordinatorBookings();
 app.MapVehicles();
 app.MapDriverShifts();
+app.MapManualRoutes();
 
 if (!app.Environment.IsEnvironment("Testing"))
 {

@@ -243,6 +243,74 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                         });
                 });
 
+            modelBuilder.Entity("KohiLink.Domain.Routing.Route", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DriverId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<DateOnly>("PickupDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VehicleId");
+
+                    b.HasIndex("DriverId", "PickupDate")
+                        .IsUnique()
+                        .HasDatabaseName("IX_routes_DriverId_PickupDate");
+
+                    b.ToTable("routes", (string)null);
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Routing.RouteStop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SequenceNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_route_stops_BookingId_Active")
+                        .HasFilter("\"IsActive\" = TRUE");
+
+                    b.HasIndex("RouteId", "SequenceNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_route_stops_RouteId_SequenceNumber");
+
+                    b.ToTable("route_stops", (string)null);
+                });
+
             modelBuilder.Entity("KohiLink.Infrastructure.Identity.KohiLinkIdentityUser", b =>
                 {
                     b.Property<string>("Id")
@@ -504,6 +572,36 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("KohiLink.Domain.Routing.Route", b =>
+                {
+                    b.HasOne("KohiLink.Infrastructure.Identity.KohiLinkIdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KohiLink.Domain.Fleet.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Routing.RouteStop", b =>
+                {
+                    b.HasOne("KohiLink.Domain.Bookings.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KohiLink.Domain.Routing.Route", null)
+                        .WithMany("Stops")
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -558,6 +656,11 @@ namespace KohiLink.Infrastructure.Identity.Migrations
             modelBuilder.Entity("KohiLink.Domain.Bookings.Booking", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Routing.Route", b =>
+                {
+                    b.Navigation("Stops");
                 });
 #pragma warning restore 612, 618
         }

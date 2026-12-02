@@ -1,0 +1,348 @@
+using System.Net;
+using System.Net.Http.Json;
+using KohiLink.Application.Bookings;
+using KohiLink.Application.Routing;
+using KohiLink.Domain.Bookings;
+using KohiLink.Domain.Fleet;
+using KohiLink.Domain.Routing;
+using KohiLink.Infrastructure.Identity;
+
+namespace KohiLink.Api.IntegrationTests;
+
+public sealed class ManualRouteTests :
+    IClassFixture<CustomerBookingTests.CustomerBookingApplicationFactory>
+{
+    private static readonly DateOnly PickupDate = new(2026, 12, 15);
+    private readonly CustomerBookingTests.CustomerBookingApplicationFactory _factory;
+
+    public ManualRouteTests(CustomerBookingTests.CustomerBookingApplicationFactory factory)
+    {
+        _factory = factory;
+        _factory.RouteStore.Reset();
+    }
+
+    [Fact]
+    public async Task AssignAndReorderRoute_DriverReadsSavedStopOrder()
+    {
+        var bookings = new[]
+        {
+            CreateBooking("KL-MANUAL01"),
+            CreateBooking("KL-MANUAL02"),
+            CreateBooking("KL-MANUAL03")
+        };
+        _factory.RouteStore.Reset(bookings);
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+
+        var assignment = await coordinatorClient.PostAsJsonAsync(
+            "/api/coordinator/routes",
+            new
+            {
+                driverId = "customer-test-id",
+                pickupDate = PickupDate,
+                bookingIds = new[] { bookings[2].Id, bookings[0].Id, bookings[1].Id }
+            });
+        var assignedRoute = await assignment.Content.ReadFromJsonAsync<AssignedRouteResponse>();
+
+        Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
+        Assert.NotNull(assignedRoute?.RouteId);
+        Assert.All(bookings, booking => Assert.Equal(BookingStatus.Assigned, booking.Status));
+        Assert.Equal(3, _factory.RouteStore.History.Count);
+
+        using var driverClient = _factory.CreateClient();
+        await SignInAsAsync(driverClient, IdentityRoles.Driver);
+        var routeResponse = await driverClient.GetAsync(
+            $"/api/driver/route?date={PickupDate:yyyy-MM-dd}");
+        var route = await routeResponse.Content.ReadFromJsonAsync<ManualRouteView>();
+
+        Assert.Equal(HttpStatusCode.OK, routeResponse.StatusCode);
+        Assert.Collection(
+            route!.Stops,
+            stop => Assert.Equal(bookings[2].Id, stop.BookingId),
+            stop => Assert.Equal(bookings[0].Id, stop.BookingId),
+            stop => Assert.Equal(bookings[1].Id, stop.BookingId));
+
+        var reorderedIds = new[] { bookings[1].Id, bookings[2].Id, bookings[0].Id };
+        var reorderResponse = await coordinatorClient.PutAsJsonAsync(
+            $"/api/coordinator/routes/{assignedRoute!.RouteId}/stops",
+            new { bookingIds = reorderedIds });
+        var updatedRouteResponse = await driverClient.GetAsync(
+            $"/api/driver/route?date={PickupDate:yyyy-MM-dd}");
+        var updatedRoute = await updatedRouteResponse.Content.ReadFromJsonAsync<ManualRouteView>();
+
+        Assert.Equal(HttpStatusCode.NoContent, reorderResponse.StatusCode);
+        Assert.Equal(
+            reorderedIds,
+            updatedRoute!.Stops.Select(stop => stop.BookingId));
+    }
+
+    [Fact]
+    public async Task ListAssignmentPickups_OnlyScheduledBookingsAreOffered()
+    {
+        var scheduled = CreateBooking("KL-MANUAL04");
+        var assigned = CreateBooking("KL-MANUAL05", BookingStatus.Assigned);
+        var cancelled = CreateBooking("KL-MANUAL06", BookingStatus.Cancelled);
+        _factory.RouteStore.Reset(scheduled, assigned, cancelled);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.GetAsync(
+            $"/api/coordinator/routes/pickups?date={PickupDate:yyyy-MM-dd}");
+        var pickups = await response.Content.ReadFromJsonAsync<ManualPickupOption[]>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new[] { scheduled.Id }, pickups?.Select(pickup => pickup.Id));
+    }
+
+    [Fact]
+    public async Task Assign_ExceedsVehicleCapacity_ReturnsWeightAndVolumeOverage()
+    {
+        var bookings = new[]
+        {
+            CreateBooking("KL-MANUAL07", weightKg: 6m),
+            CreateBooking("KL-MANUAL08", weightKg: 6m),
+            CreateBooking("KL-MANUAL09", weightKg: 6m)
+        };
+        _factory.RouteStore.Reset(bookings, maxLoadKg: 10m, cargoVolumeM3: 0.01m);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/coordinator/routes",
+            new
+            {
+                driverId = "customer-test-id",
+                pickupDate = PickupDate,
+                bookingIds = bookings.Select(booking => booking.Id).ToArray()
+            });
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemResponse>();
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(
+            "Vehicle capacity exceeded by 8 kg and 0.008 m³.",
+            problem!.Errors["bookingIds"][0]);
+        Assert.Null(_factory.RouteStore.SavedRoute);
+        Assert.All(bookings, booking => Assert.Equal(BookingStatus.Scheduled, booking.Status));
+    }
+
+    [Fact]
+    public async Task Assign_DriverWithoutShiftForDate_IsRejected()
+    {
+        var booking = CreateBooking("KL-MANUAL10");
+        _factory.RouteStore.Reset(booking);
+        _factory.RouteStore.Shift = null;
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/coordinator/routes",
+            new
+            {
+                driverId = "customer-test-id",
+                pickupDate = PickupDate,
+                bookingIds = new[] { booking.Id }
+            });
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemResponse>();
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(
+            "not working on the pickup date",
+            problem!.Errors["driverId"][0]);
+        Assert.Null(_factory.RouteStore.SavedRoute);
+    }
+
+    private static Booking CreateBooking(
+        string reference,
+        BookingStatus status = BookingStatus.Scheduled,
+        decimal weightKg = 1m)
+    {
+        var booking = new Booking(
+            reference,
+            "customer-test-id",
+            "12 Queen Street, Auckland",
+            "Call on arrival",
+            "Auckland Central",
+            -36.8485,
+            174.7633,
+            PickupDate,
+            "Morning",
+            "+64210000000",
+            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            [new BookingItem("Small", weightKg, 30, 20, 10)]);
+        if (status is BookingStatus.Scheduled or BookingStatus.Assigned or BookingStatus.Cancelled)
+        {
+            booking.ChangeStatus(BookingStatus.Scheduled);
+        }
+
+        if (status == BookingStatus.Assigned)
+        {
+            booking.ChangeStatus(BookingStatus.Assigned);
+        }
+        else if (status == BookingStatus.Cancelled)
+        {
+            booking.ChangeStatus(BookingStatus.Cancelled);
+        }
+
+        return booking;
+    }
+
+    private static async Task SignInAsAsync(HttpClient client, string role)
+    {
+        var response = await client.PostAsync($"/test/sign-in/{role}", null);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    private sealed record AssignedRouteResponse(Guid RouteId, string Status);
+
+    private sealed record ValidationProblemResponse(Dictionary<string, string[]> Errors);
+}
+
+public sealed class RecordingManualRouteStore : IManualRouteStore
+{
+    private readonly List<Booking> _bookings = [];
+    private Vehicle _vehicle = new("MANUAL", 100m, 1m);
+
+    public DriverShift? Shift { get; set; }
+    public Route? SavedRoute { get; private set; }
+    public List<BookingStatusHistory> History { get; } = [];
+
+    public void Reset(
+        params Booking[] bookings)
+    {
+        Reset(bookings, 100m, 1m);
+    }
+
+    public void Reset(
+        Booking[] bookings,
+        decimal maxLoadKg,
+        decimal cargoVolumeM3)
+    {
+        _bookings.Clear();
+        _bookings.AddRange(bookings);
+        History.Clear();
+        SavedRoute = null;
+        _vehicle = new Vehicle("MANUAL", maxLoadKg, cargoVolumeM3);
+        Shift = new DriverShift(
+            "customer-test-id",
+            new DateOnly(2026, 12, 15),
+            new TimeOnly(9, 0),
+            new TimeOnly(17, 0),
+            _vehicle.Id);
+    }
+
+    public Task<IReadOnlyList<Booking>> ListScheduledPickupsAsync(
+        DateOnly pickupDate,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Booking>>(_bookings
+            .Where(booking =>
+                booking.PickupDate == pickupDate && booking.Status == BookingStatus.Scheduled)
+            .OrderBy(booking => booking.Reference)
+            .ToArray());
+
+    public Task<IReadOnlyList<ManualRouteDriverOption>> ListWorkingDriversAsync(
+        DateOnly pickupDate,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ManualRouteDriverOption> drivers = Shift is not null
+            && Shift.ShiftDate == pickupDate
+            && _vehicle.IsAvailable
+                ? [new(
+                    Shift.DriverId,
+                    "Sam Driver",
+                    _vehicle.Id,
+                    _vehicle.Registration,
+                    _vehicle.MaxLoadKg,
+                    _vehicle.CargoVolumeM3)]
+                : [];
+        return Task.FromResult(drivers);
+    }
+
+    public Task<IReadOnlyList<ManualRouteView>> ListRoutesForDateAsync(
+        DateOnly pickupDate,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ManualRouteView> routes = SavedRoute?.PickupDate == pickupDate
+            ? [BuildView(SavedRoute)]
+            : [];
+        return Task.FromResult(routes);
+    }
+
+    public Task<ManualRouteView?> GetDriverRouteAsync(
+        string driverId,
+        DateOnly pickupDate,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<ManualRouteView?>(
+            SavedRoute?.DriverId == driverId && SavedRoute.PickupDate == pickupDate
+                ? BuildView(SavedRoute)
+                : null);
+
+    public Task<ManualRouteAssignmentData> GetAssignmentDataAsync(
+        string driverId,
+        DateOnly pickupDate,
+        IReadOnlyCollection<Guid> bookingIds,
+        CancellationToken cancellationToken)
+    {
+        var existingBookings = SavedRoute is null
+            ? []
+            : _bookings.Where(booking => SavedRoute.Stops.Any(stop =>
+                stop.BookingId == booking.Id && stop.IsActive)).ToArray();
+        return Task.FromResult(new ManualRouteAssignmentData(
+            Shift?.DriverId == driverId && Shift.ShiftDate == pickupDate ? Shift : null,
+            Shift?.DriverId == driverId && Shift.ShiftDate == pickupDate ? _vehicle : null,
+            SavedRoute?.DriverId == driverId && SavedRoute.PickupDate == pickupDate
+                ? SavedRoute
+                : null,
+            _bookings.Where(booking => bookingIds.Contains(booking.Id)).ToArray(),
+            existingBookings));
+    }
+
+    public Task<Route?> FindRouteForUpdateAsync(Guid routeId, CancellationToken cancellationToken) =>
+        Task.FromResult(SavedRoute?.Id == routeId ? SavedRoute : null);
+
+    public Task SaveAssignmentAsync(
+        Route route,
+        IReadOnlyList<BookingStatusHistory> history,
+        CancellationToken cancellationToken)
+    {
+        SavedRoute = route;
+        History.AddRange(history);
+        return Task.CompletedTask;
+    }
+
+    public Task SaveRouteAsync(Route route, CancellationToken cancellationToken)
+    {
+        SavedRoute = route;
+        return Task.CompletedTask;
+    }
+
+    private ManualRouteView BuildView(Route route)
+    {
+        var stops = route.Stops
+            .Where(stop => stop.IsActive)
+            .OrderBy(stop => stop.SequenceNumber)
+            .Select(stop =>
+            {
+                var booking = _bookings.Single(item => item.Id == stop.BookingId);
+                return new ManualRouteStop(
+                    booking.Id,
+                    booking.Reference,
+                    booking.Address,
+                    booking.AccessNotes,
+                    booking.Suburb,
+                    booking.Slot,
+                    BookingStatusNames.Format(booking.Status),
+                    stop.SequenceNumber,
+                    booking.Items.Select(item =>
+                        new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
+            })
+            .ToArray();
+        return new(
+            route.Id,
+            route.DriverId,
+            "Sam Driver",
+            route.PickupDate,
+            route.VehicleId,
+            _vehicle.Registration,
+            stops);
+    }
+}
