@@ -1,4 +1,5 @@
 using KohiLink.Application.Routing;
+using KohiLink.Application.UnitTests.Bookings;
 using KohiLink.Domain.Bookings;
 using KohiLink.Domain.Fleet;
 using KohiLink.Domain.Routing;
@@ -20,7 +21,8 @@ public sealed class ManualRoutesHandlerTests
             CreateBooking("KL-00000003")
         ];
         var store = CreateStore(bookings);
-        var result = await CreateAssignHandler(store).HandleAsync(
+        var notifications = new RecordingBookingStatusNotificationService();
+        var result = await CreateAssignHandler(store, notifications).HandleAsync(
             new AssignManualRouteCommand(
                 "driver-1",
                 PickupDate,
@@ -36,6 +38,9 @@ public sealed class ManualRoutesHandlerTests
             stop => Assert.Equal(bookings[0].Id, stop.BookingId),
             stop => Assert.Equal(bookings[1].Id, stop.BookingId));
         Assert.Equal(3, store.SavedHistory.Count);
+        Assert.Equal(3, notifications.Notifications.Count);
+        Assert.All(notifications.Notifications, booking =>
+            Assert.Equal(BookingStatus.Assigned, booking.Status));
         Assert.All(store.SavedHistory, history =>
         {
             Assert.Equal(BookingStatus.Scheduled, history.FromStatus);
@@ -336,12 +341,14 @@ public sealed class ManualRoutesHandlerTests
         Assert.Empty(store.SavedDriverStopHistory);
     }
 
-    private static AssignManualRouteHandler CreateAssignHandler(RecordingManualRouteStore store) =>
-        new(store, new FixedTimeProvider(Now));
+    private static AssignManualRouteHandler CreateAssignHandler(
+        RecordingManualRouteStore store,
+        RecordingBookingStatusNotificationService? notifications = null) =>
+        new(store, notifications ?? new(), new FixedTimeProvider(Now));
 
     private static UpdateDriverStopHandler CreateDriverStopHandler(
         RecordingManualRouteStore store) =>
-        new(store, new FixedTimeProvider(Now));
+        new(store, new RecordingBookingStatusNotificationService(), new FixedTimeProvider(Now));
 
     private static (RecordingManualRouteStore Store, Booking Booking, RouteStop Stop)
         CreateDriverStop(BookingStatus status)

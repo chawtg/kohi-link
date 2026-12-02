@@ -9,9 +9,15 @@ public sealed class BookingRules
     public decimal MinItemWeightKg { get; set; }
     public decimal MaxItemWeightKg { get; set; }
     public CollectionHoursRule CollectionHours { get; set; } = new();
+    public EtaWindowRule Eta { get; set; } = new();
     public ServiceAreaRules ServiceArea { get; set; } = new();
     public List<BookingSlotRule> Slots { get; set; } = [];
     public List<BookingSizePreset> SizePresets { get; set; } = [];
+}
+
+public sealed class EtaWindowRule
+{
+    public int WindowMinutes { get; set; } = 30;
 }
 
 public sealed class CollectionHoursRule

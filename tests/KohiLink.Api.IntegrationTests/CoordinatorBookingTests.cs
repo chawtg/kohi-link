@@ -15,6 +15,7 @@ public sealed class CoordinatorBookingTests :
     {
         _factory = factory;
         _factory.Store.ResetCoordinatorBookings();
+        _factory.Notifications.Reset();
     }
 
     [Fact]
@@ -184,6 +185,7 @@ public sealed class CoordinatorBookingTests :
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(BookingStatus.Scheduled, booking.Status);
+        Assert.Equal([BookingStatus.Scheduled], _factory.Notifications.NotifiedStatuses);
         Assert.Equal(
             initialStatus == BookingStatus.Requested ? 1 : 2,
             booking.RowVersion);
@@ -212,6 +214,7 @@ public sealed class CoordinatorBookingTests :
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(BookingStatus.Assigned, booking.Status);
         Assert.Empty(_factory.Store.History);
+        Assert.Empty(_factory.Notifications.NotifiedStatuses);
 
         var historyResponse = await client.GetAsync(
             $"/api/coordinator/bookings/{booking.Id}/history");
@@ -241,6 +244,7 @@ public sealed class CoordinatorBookingTests :
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(1, booking.RowVersion);
         Assert.Empty(_factory.Store.History);
+        Assert.Empty(_factory.Notifications.NotifiedStatuses);
     }
 
     [Fact]
