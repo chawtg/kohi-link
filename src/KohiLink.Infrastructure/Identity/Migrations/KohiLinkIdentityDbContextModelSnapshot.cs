@@ -285,6 +285,10 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ArrivedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("BookingId")
                         .HasColumnType("uuid");
 

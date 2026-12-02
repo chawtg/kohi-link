@@ -210,8 +210,161 @@ public sealed class ManualRoutesHandlerTests
         Assert.Equal(ReorderManualRouteStatus.InvalidOrder, result);
     }
 
+    [Fact]
+    public async Task Start_AssignedStop_RecordsEnRouteStatusAndTime()
+    {
+        var (store, booking, stop) = CreateDriverStop(BookingStatus.Assigned);
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, DriverStopAction.Start),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.Succeeded, result);
+        Assert.Equal(BookingStatus.EnRoute, booking.Status);
+        var history = Assert.Single(store.SavedDriverStopHistory);
+        Assert.Equal(BookingStatus.Assigned, history.FromStatus);
+        Assert.Equal(BookingStatus.EnRoute, history.ToStatus);
+        Assert.Equal("driver-1", history.ChangedById);
+        Assert.Equal(Now, history.ChangedAt);
+        Assert.Same(stop, store.SavedDriverStop!.Stop);
+    }
+
+    [Fact]
+    public async Task Arrive_EnRouteStop_RecordsTimeWithoutChangingStatus()
+    {
+        var (store, booking, stop) = CreateDriverStop(BookingStatus.EnRoute);
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, DriverStopAction.Arrive),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.Succeeded, result);
+        Assert.Equal(BookingStatus.EnRoute, booking.Status);
+        Assert.Equal(Now, stop.ArrivedAt);
+        Assert.Empty(store.SavedDriverStopHistory);
+        Assert.NotNull(store.SavedDriverStop);
+    }
+
+    [Fact]
+    public async Task Collect_EnRouteStop_RecordsCollectedStatusAndTime()
+    {
+        var (store, booking, _) = CreateDriverStop(BookingStatus.EnRoute);
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, DriverStopAction.Collect),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.Succeeded, result);
+        Assert.Equal(BookingStatus.Collected, booking.Status);
+        var history = Assert.Single(store.SavedDriverStopHistory);
+        Assert.Equal(BookingStatus.EnRoute, history.FromStatus);
+        Assert.Equal(BookingStatus.Collected, history.ToStatus);
+        Assert.Equal(Now, history.ChangedAt);
+    }
+
+    [Fact]
+    public async Task Collect_AssignedStop_IsRejectedWithoutChangingStatus()
+    {
+        var (store, booking, _) = CreateDriverStop(BookingStatus.Assigned);
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, DriverStopAction.Collect),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.InvalidTransition, result);
+        Assert.Equal(BookingStatus.Assigned, booking.Status);
+        Assert.Null(store.SavedDriverStop);
+        Assert.Empty(store.SavedDriverStopHistory);
+    }
+
+    [Theory]
+    [InlineData(BookingStatus.Collected, DriverStopAction.Start)]
+    [InlineData(BookingStatus.Collected, DriverStopAction.Arrive)]
+    [InlineData(BookingStatus.Failed, DriverStopAction.Start)]
+    [InlineData(BookingStatus.Failed, DriverStopAction.Arrive)]
+    [InlineData(BookingStatus.Failed, DriverStopAction.Collect)]
+    public async Task Update_FinalStopStatus_IsRejected(
+        BookingStatus status,
+        DriverStopAction action)
+    {
+        var (store, booking, _) = CreateDriverStop(status);
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, action),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.InvalidTransition, result);
+        Assert.Equal(status, booking.Status);
+        Assert.Null(store.SavedDriverStop);
+    }
+
+    [Fact]
+    public async Task Arrive_AlreadyArrivedStop_IsIdempotentWithoutReplacingTime()
+    {
+        var (store, booking, stop) = CreateDriverStop(BookingStatus.EnRoute);
+        stop.RecordArrival(Now.AddMinutes(-5));
+
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, DriverStopAction.Arrive),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.Succeeded, result);
+        Assert.Equal(Now.AddMinutes(-5), stop.ArrivedAt);
+        Assert.Null(store.SavedDriverStop);
+    }
+
+    [Fact]
+    public async Task Start_AlreadyEnRouteStop_IsIdempotentWithoutAddingHistory()
+    {
+        var (store, booking, _) = CreateDriverStop(BookingStatus.EnRoute);
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, DriverStopAction.Start),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.Succeeded, result);
+        Assert.Equal(BookingStatus.EnRoute, booking.Status);
+        Assert.Null(store.SavedDriverStop);
+        Assert.Empty(store.SavedDriverStopHistory);
+    }
+
+    [Fact]
+    public async Task Collect_AlreadyCollectedStop_IsIdempotentWithoutAddingHistory()
+    {
+        var (store, booking, _) = CreateDriverStop(BookingStatus.Collected);
+        var result = await CreateDriverStopHandler(store).HandleAsync(
+            new UpdateDriverStopCommand("driver-1", PickupDate, booking.Id, DriverStopAction.Collect),
+            CancellationToken.None);
+
+        Assert.Equal(UpdateDriverStopStatus.Succeeded, result);
+        Assert.Equal(BookingStatus.Collected, booking.Status);
+        Assert.Null(store.SavedDriverStop);
+        Assert.Empty(store.SavedDriverStopHistory);
+    }
+
     private static AssignManualRouteHandler CreateAssignHandler(RecordingManualRouteStore store) =>
         new(store, new FixedTimeProvider(Now));
+
+    private static UpdateDriverStopHandler CreateDriverStopHandler(
+        RecordingManualRouteStore store) =>
+        new(store, new FixedTimeProvider(Now));
+
+    private static (RecordingManualRouteStore Store, Booking Booking, RouteStop Stop)
+        CreateDriverStop(BookingStatus status)
+    {
+        var booking = CreateBooking("KL-DRIVER01");
+        booking.ChangeStatus(BookingStatus.Assigned);
+        if (status is BookingStatus.EnRoute or BookingStatus.Collected or BookingStatus.Failed)
+        {
+            booking.ChangeStatus(BookingStatus.EnRoute);
+        }
+
+        if (status is BookingStatus.Collected or BookingStatus.Failed)
+        {
+            booking.ChangeStatus(status);
+        }
+
+        var store = CreateStore([booking]);
+        var route = new Route("driver-1", PickupDate, store.Vehicle!.Id, Now);
+        route.AddStops([booking.Id]);
+        var stop = Assert.Single(route.Stops);
+        store.DriverStopToUpdate = new(stop, booking);
+        return (store, booking, stop);
+    }
 
     private static RecordingManualRouteStore CreateStore(
         IReadOnlyList<Booking> bookings,
@@ -283,6 +436,9 @@ public sealed class ManualRoutesHandlerTests
         public Route? RouteToUpdate { get; set; }
         public Route? SavedRoute { get; private set; }
         public IReadOnlyList<BookingStatusHistory> SavedHistory { get; private set; } = [];
+        public DriverStopUpdateData? DriverStopToUpdate { get; set; }
+        public DriverStopUpdateData? SavedDriverStop { get; private set; }
+        public List<BookingStatusHistory> SavedDriverStopHistory { get; } = [];
 
         public Task<IReadOnlyList<Booking>> ListScheduledPickupsAsync(
             DateOnly pickupDate,
@@ -338,6 +494,28 @@ public sealed class ManualRoutesHandlerTests
         public Task SaveRouteAsync(Route route, CancellationToken cancellationToken)
         {
             SavedRoute = route;
+            return Task.CompletedTask;
+        }
+
+        public Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
+            string driverId,
+            DateOnly pickupDate,
+            Guid bookingId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<DriverStopUpdateData?>(
+                DriverStopToUpdate?.Booking.Id == bookingId ? DriverStopToUpdate : null);
+
+        public Task SaveDriverStopAsync(
+            DriverStopUpdateData data,
+            BookingStatusHistory? history,
+            CancellationToken cancellationToken)
+        {
+            SavedDriverStop = data;
+            if (history is not null)
+            {
+                SavedDriverStopHistory.Add(history);
+            }
+
             return Task.CompletedTask;
         }
     }

@@ -79,6 +79,77 @@ public sealed class ManualRouteTests :
     }
 
     [Fact]
+    public async Task Driver_StartArriveAndCollectStop_RecordsProgressForRouteView()
+    {
+        var booking = CreateBooking("KL-MANUAL11");
+        _factory.RouteStore.Reset(booking);
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        var assignment = await coordinatorClient.PostAsJsonAsync(
+            "/api/coordinator/routes",
+            new
+            {
+                driverId = "customer-test-id",
+                pickupDate = PickupDate,
+                bookingIds = new[] { booking.Id }
+            });
+        Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
+
+        using var driverClient = _factory.CreateClient();
+        await SignInAsAsync(driverClient, IdentityRoles.Driver);
+        var actionUrl = $"/api/driver/route/stops/{booking.Id}";
+
+        var collectBeforeStart = await driverClient.PostAsync(
+            $"{actionUrl}/collect?date={PickupDate:yyyy-MM-dd}",
+            null);
+        Assert.Equal(HttpStatusCode.Conflict, collectBeforeStart.StatusCode);
+        Assert.Equal(BookingStatus.Assigned, booking.Status);
+
+        var startResponse = await driverClient.PostAsync(
+            $"{actionUrl}/start?date={PickupDate:yyyy-MM-dd}",
+            null);
+        Assert.Equal(HttpStatusCode.NoContent, startResponse.StatusCode);
+        Assert.Equal(BookingStatus.EnRoute, booking.Status);
+
+        var retryStart = await driverClient.PostAsync(
+            $"{actionUrl}/start?date={PickupDate:yyyy-MM-dd}",
+            null);
+        Assert.Equal(HttpStatusCode.NoContent, retryStart.StatusCode);
+        Assert.Equal(2, _factory.RouteStore.History.Count);
+
+        var arriveResponse = await driverClient.PostAsync(
+            $"{actionUrl}/arrive?date={PickupDate:yyyy-MM-dd}",
+            null);
+        Assert.Equal(HttpStatusCode.NoContent, arriveResponse.StatusCode);
+        Assert.Equal(BookingStatus.EnRoute, booking.Status);
+
+        var collectResponse = await driverClient.PostAsync(
+            $"{actionUrl}/collect?date={PickupDate:yyyy-MM-dd}",
+            null);
+        var routeResponse = await driverClient.GetAsync(
+            $"/api/driver/route?date={PickupDate:yyyy-MM-dd}");
+        var route = await routeResponse.Content.ReadFromJsonAsync<ManualRouteView>();
+
+        Assert.Equal(HttpStatusCode.NoContent, collectResponse.StatusCode);
+        Assert.Equal(BookingStatus.Collected, booking.Status);
+        Assert.Equal(3, _factory.RouteStore.History.Count);
+
+        var changeCollectedStop = await driverClient.PostAsync(
+            $"{actionUrl}/start?date={PickupDate:yyyy-MM-dd}",
+            null);
+        Assert.NotNull(route!.Stops.Single().ArrivedAt);
+        Assert.Equal("Collected", route.Stops.Single().Status);
+        Assert.Equal(HttpStatusCode.Conflict, changeCollectedStop.StatusCode);
+        Assert.Equal(BookingStatus.Collected, booking.Status);
+
+        var retryCollect = await driverClient.PostAsync(
+            $"{actionUrl}/collect?date={PickupDate:yyyy-MM-dd}",
+            null);
+        Assert.Equal(HttpStatusCode.NoContent, retryCollect.StatusCode);
+        Assert.Equal(3, _factory.RouteStore.History.Count);
+    }
+
+    [Fact]
     public async Task ListAssignmentPickups_OnlyScheduledBookingsAreOffered()
     {
         var scheduled = CreateBooking("KL-MANUAL04");
@@ -317,6 +388,39 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
         return Task.CompletedTask;
     }
 
+    public Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
+        string driverId,
+        DateOnly pickupDate,
+        Guid bookingId,
+        CancellationToken cancellationToken)
+    {
+        var stop = SavedRoute?.DriverId == driverId
+            && SavedRoute.PickupDate == pickupDate
+            ? SavedRoute.Stops.SingleOrDefault(item =>
+                item.BookingId == bookingId && item.IsActive)
+            : null;
+        var booking = stop is null
+            ? null
+            : _bookings.SingleOrDefault(item => item.Id == bookingId);
+        return Task.FromResult(
+            stop is null || booking is null
+                ? null
+                : new DriverStopUpdateData(stop, booking));
+    }
+
+    public Task SaveDriverStopAsync(
+        DriverStopUpdateData data,
+        BookingStatusHistory? history,
+        CancellationToken cancellationToken)
+    {
+        if (history is not null)
+        {
+            History.Add(history);
+        }
+
+        return Task.CompletedTask;
+    }
+
     private ManualRouteView BuildView(Route route)
     {
         var stops = route.Stops
@@ -336,6 +440,7 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
                     stop.SequenceNumber,
                     booking.Latitude,
                     booking.Longitude,
+                    stop.ArrivedAt,
                     booking.Items.Select(item =>
                         new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
             })

@@ -7,6 +7,7 @@ public sealed class RouteStop
     public Guid BookingId { get; private set; }
     public int SequenceNumber { get; private set; }
     public bool IsActive { get; private set; }
+    public DateTimeOffset? ArrivedAt { get; private set; }
 
     private RouteStop()
     {
@@ -29,5 +30,15 @@ public sealed class RouteStop
         }
 
         SequenceNumber = sequenceNumber;
+    }
+
+    public void RecordArrival(DateTimeOffset arrivedAt)
+    {
+        if (ArrivedAt.HasValue)
+        {
+            throw new InvalidOperationException("The stop arrival time has already been recorded.");
+        }
+
+        ArrivedAt = arrivedAt;
     }
 }
