@@ -7,6 +7,8 @@ type CustomerBooking = {
   status: string
   canCancel: boolean
   cancellationUnavailableMessage: string | null
+  canReschedule: boolean
+  reschedulingUnavailableMessage: string | null
 }
 
 type CustomerBookingsProps = {
@@ -27,6 +29,11 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cancellationError, setCancellationError] = useState('')
   const [cancellingReference, setCancellingReference] = useState<string | null>(null)
+  const [reschedulingReference, setReschedulingReference] = useState<string | null>(null)
+  const [isRescheduling, setIsRescheduling] = useState(false)
+  const [rescheduleDate, setRescheduleDate] = useState('')
+  const [rescheduleSlot, setRescheduleSlot] = useState('')
+  const [reschedulingError, setReschedulingError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -96,6 +103,56 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
     }
   }
 
+  async function rescheduleBooking(booking: CustomerBooking) {
+    setReschedulingError('')
+    setReschedulingReference(booking.reference)
+    setIsRescheduling(true)
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/api/bookings/${encodeURIComponent(booking.reference)}/reschedule`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pickupDate: rescheduleDate, slot: rescheduleSlot }),
+        },
+      )
+      if (!response.ok) {
+        const problem = await response.json() as { detail?: string; title?: string }
+        throw new Error(
+          problem.detail ?? problem.title ?? 'Could not reschedule this pickup. Please try again.',
+        )
+      }
+
+      setBookings((current) => current.map((currentBooking) =>
+        currentBooking.reference === booking.reference
+          ? {
+            ...currentBooking,
+            pickupDate: rescheduleDate,
+            slot: rescheduleSlot,
+            status: 'Rescheduled',
+            canCancel: true,
+            cancellationUnavailableMessage: null,
+            canReschedule: false,
+            reschedulingUnavailableMessage: 'This booking cannot be rescheduled.',
+          }
+          : currentBooking,
+      ))
+      setReschedulingReference(null)
+      setRescheduleDate('')
+      setRescheduleSlot('')
+    } catch (rescheduleError) {
+      setReschedulingError(
+        rescheduleError instanceof Error
+          ? rescheduleError.message
+          : 'Could not reschedule this pickup. Please try again.',
+      )
+    } finally {
+      setReschedulingReference(null)
+      setIsRescheduling(false)
+    }
+  }
+
   return (
     <section aria-labelledby="my-bookings-heading">
       <h2 id="my-bookings-heading">My bookings</h2>
@@ -103,6 +160,7 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
       {loading && <p role="status">Loading bookings…</p>}
       {error && <p role="alert">{error}</p>}
       {cancellationError && <p role="alert">{cancellationError}</p>}
+      {reschedulingError && <p role="alert">{reschedulingError}</p>}
       {!loading && !error && bookings.length === 0 && (
         <p>
           No bookings yet. <a href="#book-a-pickup">Book a pickup</a>
@@ -138,6 +196,63 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
                       </button>
                     )
                     : booking.cancellationUnavailableMessage}
+                  {booking.canReschedule
+                    ? (
+                      <button
+                        type="button"
+                        disabled={reschedulingReference === booking.reference}
+                        onClick={() => {
+                          setReschedulingError('')
+                          setRescheduleDate('')
+                          setRescheduleSlot('')
+                          setReschedulingReference(
+                            reschedulingReference === booking.reference ? null : booking.reference,
+                          )
+                        }}
+                      >
+                        Reschedule
+                      </button>
+                    )
+                    : booking.reschedulingUnavailableMessage}
+                  {reschedulingReference === booking.reference && (
+                    <div>
+                      <label>
+                        New pickup date
+                        <input
+                          type="date"
+                          required
+                          value={rescheduleDate}
+                          onChange={(event) => setRescheduleDate(event.target.value)}
+                        />
+                      </label>
+                      <label>
+                        New time slot
+                        <select
+                          required
+                          value={rescheduleSlot}
+                          onChange={(event) => setRescheduleSlot(event.target.value)}
+                        >
+                          <option value="">Choose a time slot</option>
+                          <option value="Morning">Morning</option>
+                          <option value="Afternoon">Afternoon</option>
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!rescheduleDate || !rescheduleSlot || isRescheduling}
+                        onClick={() => void rescheduleBooking(booking)}
+                      >
+                        {isRescheduling ? 'Rescheduling…' : 'Confirm reschedule'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRescheduling}
+                        onClick={() => setReschedulingReference(null)}
+                      >
+                        Keep current pickup
+                      </button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}

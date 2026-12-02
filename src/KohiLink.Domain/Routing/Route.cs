@@ -84,6 +84,25 @@ public sealed class Route
             new RouteStop(Id, bookingId, nextSequence + index)));
     }
 
+    public bool RemoveStop(Guid bookingId)
+    {
+        var stop = _stops.SingleOrDefault(item => item.BookingId == bookingId && item.IsActive);
+        if (stop is null)
+        {
+            return false;
+        }
+
+        _stops.Remove(stop);
+        // EF temporarily negates sequence numbers to avoid unique-index collisions while reordering.
+        var remainingStops = _stops.OrderBy(item => Math.Abs(item.SequenceNumber)).ToArray();
+        for (var index = 0; index < remainingStops.Length; index++)
+        {
+            remainingStops[index].SetSequenceNumber(index + 1);
+        }
+
+        return true;
+    }
+
     public bool SetStopOrder(IReadOnlyList<Guid> orderedBookingIds)
     {
         if (orderedBookingIds.Count != _stops.Count

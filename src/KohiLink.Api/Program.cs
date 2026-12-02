@@ -14,6 +14,7 @@ builder.Services.AddScoped<ChangeTemporaryPasswordHandler>();
 builder.Services.AddScoped<SignInHandler>();
 builder.Services.AddScoped<CreateBookingHandler>();
 builder.Services.AddScoped<CancelCustomerBookingHandler>();
+builder.Services.AddScoped<RescheduleCustomerBookingHandler>();
 builder.Services.AddScoped<ListCoordinatorBookingsHandler>();
 builder.Services.AddScoped<CreateVehicleHandler>();
 builder.Services.AddScoped<UpdateVehicleHandler>();
