@@ -7,12 +7,14 @@ type BookingListItem = {
   pickupDate: string
   slot: string
   status: string
+  failureReason: string | null
 }
 
 type BookingDetails = BookingListItem & {
   address: string
   accessNotes: string | null
   contactNumber: string
+  failureNote: string | null
   items: Array<{
     sizePreset: string
     weightKg: number
@@ -284,6 +286,18 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
                 <dd>{details.slot}</dd>
                 <dt>Contact number</dt>
                 <dd>{details.contactNumber}</dd>
+                {details.failureReason && (
+                  <>
+                    <dt>Failure reason</dt>
+                    <dd>{details.failureReason}</dd>
+                    {details.failureNote && (
+                      <>
+                        <dt>Failure note</dt>
+                        <dd>{details.failureNote}</dd>
+                      </>
+                    )}
+                  </>
+                )}
               </dl>
               <h4>Items</h4>
               <ul aria-label="Pickup items">
@@ -318,6 +332,9 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
                     <h3>{booking.reference}</h3>
                     <p>{booking.suburb} — {displayDate(booking.pickupDate)}</p>
                     <p>{booking.slot} · {booking.status}</p>
+                    {booking.failureReason && (
+                      <p>Failure reason: {booking.failureReason}</p>
+                    )}
                     <button
                       type="button"
                       onClick={() => openBooking(booking.id)}

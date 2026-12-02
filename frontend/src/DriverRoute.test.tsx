@@ -108,6 +108,106 @@ describe('DriverRoute', () => {
     expect(await screen.findByText('Cancelled')).toHaveAttribute('role', 'status')
   })
 
+  it('shows the server validation message when no failure reason is selected', async () => {
+    const route = {
+      driverName: 'Sam Driver',
+      pickupDate: '2026-12-15',
+      vehicleRegistration: 'ABC123',
+      stops: [{
+        bookingId: 'booking-1',
+        reference: 'KL-00000001',
+        address: '1 Queen Street',
+        accessNotes: null,
+        suburb: 'Auckland Central',
+        slot: 'Morning',
+        status: 'En route',
+        arrivedAt: null,
+        failureReason: null,
+        failureNote: null,
+        items: [{ sizePreset: 'Small', weightKg: 2 }],
+      }],
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(route))
+      .mockResolvedValueOnce(Response.json({
+        errors: { reason: ['Select a reason'] },
+      }, { status: 400 }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<DriverRoute apiBaseUrl="" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark failed' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save failure' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Select a reason')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/api\/driver\/route\/stops\/booking-1\/failed\?date=/),
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: '', note: '' }),
+      },
+    )
+  })
+
+  it('submits an Other reason and note, then displays the saved failure', async () => {
+    const enRoute = {
+      driverName: 'Sam Driver',
+      pickupDate: '2026-12-15',
+      vehicleRegistration: 'ABC123',
+      stops: [{
+        bookingId: 'booking-1',
+        reference: 'KL-00000001',
+        address: '1 Queen Street',
+        accessNotes: null,
+        suburb: 'Auckland Central',
+        slot: 'Morning',
+        status: 'En route',
+        arrivedAt: null,
+        failureReason: null,
+        failureNote: null,
+        items: [{ sizePreset: 'Small', weightKg: 2 }],
+      }],
+    }
+    const failed = {
+      ...enRoute,
+      stops: [{
+        ...enRoute.stops[0],
+        status: 'Failed',
+        failureReason: 'Other',
+        failureNote: 'Collection point was closed',
+      }],
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(enRoute))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json(failed))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<DriverRoute apiBaseUrl="" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark failed' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Failure reason' }), {
+      target: { value: 'Other' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Failure note' }), {
+      target: { value: 'Collection point was closed' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save failure' }))
+
+    expect(await screen.findByText('Failure reason: Other')).toBeInTheDocument()
+    expect(screen.getByText('Failure note: Collection point was closed')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      expect.stringMatching(/\/api\/driver\/route\/stops\/booking-1\/failed\?date=/),
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Other', note: 'Collection point was closed' }),
+      },
+    )
+  })
+
   it('refreshes after collection and marks the following assigned stop as next', async () => {
     const beforeCollection = {
       driverName: 'Sam Driver',

@@ -150,6 +150,118 @@ public sealed class ManualRouteTests :
     }
 
     [Fact]
+    public async Task Driver_FailStop_SavesReasonAndShowsItToCoordinator()
+    {
+        var booking = CreateBooking("KL-MANUAL12");
+        _factory.RouteStore.Reset(booking);
+        _factory.Store.ResetCoordinatorBookings(booking);
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        await AssignRouteAsync(coordinatorClient, booking);
+
+        using var driverClient = _factory.CreateClient();
+        await SignInAsAsync(driverClient, IdentityRoles.Driver);
+        var actionUrl = $"/api/driver/route/stops/{booking.Id}";
+        var startResponse = await driverClient.PostAsync(
+            $"{actionUrl}/start?date={PickupDate:yyyy-MM-dd}",
+            null);
+        var failResponse = await driverClient.PostAsJsonAsync(
+            $"{actionUrl}/failed?date={PickupDate:yyyy-MM-dd}",
+            new { reason = "CustomerNotAvailable", note = (string?)null });
+        var routeResponse = await driverClient.GetAsync(
+            $"/api/driver/route?date={PickupDate:yyyy-MM-dd}");
+        var route = await routeResponse.Content.ReadFromJsonAsync<ManualRouteView>();
+        var listResponse = await coordinatorClient.GetAsync(
+            $"/api/coordinator/bookings?status=Failed&pickupDate={PickupDate:yyyy-MM-dd}");
+        var bookings = await listResponse.Content.ReadFromJsonAsync<CoordinatorBookingListItem[]>();
+        var detailsResponse = await coordinatorClient.GetAsync(
+            $"/api/coordinator/bookings/{booking.Id}");
+        var details = await detailsResponse.Content.ReadFromJsonAsync<CoordinatorBookingDetails>();
+
+        Assert.Equal(HttpStatusCode.NoContent, startResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, failResponse.StatusCode);
+        Assert.Equal(BookingStatus.Failed, booking.Status);
+        Assert.Equal("Customer not available", route!.Stops.Single().FailureReason);
+        Assert.Null(route.Stops.Single().FailureNote);
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        Assert.Equal("Customer not available", Assert.Single(bookings!).FailureReason);
+        Assert.Equal(HttpStatusCode.OK, detailsResponse.StatusCode);
+        Assert.Equal("Customer not available", details!.FailureReason);
+        Assert.Null(details.FailureNote);
+    }
+
+    [Fact]
+    public async Task Driver_FailStop_WithoutReasonIsRejected()
+    {
+        var booking = CreateBooking("KL-MANUAL13");
+        _factory.RouteStore.Reset(booking);
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        await AssignRouteAsync(coordinatorClient, booking);
+
+        using var driverClient = _factory.CreateClient();
+        await SignInAsAsync(driverClient, IdentityRoles.Driver);
+        var actionUrl = $"/api/driver/route/stops/{booking.Id}";
+        await driverClient.PostAsync(
+            $"{actionUrl}/start?date={PickupDate:yyyy-MM-dd}",
+            null);
+        var response = await driverClient.PostAsJsonAsync(
+            $"{actionUrl}/failed?date={PickupDate:yyyy-MM-dd}",
+            new { reason = "", note = (string?)null });
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemResponse>();
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Select a reason", problem!.Errors["reason"][0]);
+        Assert.Equal(BookingStatus.EnRoute, booking.Status);
+    }
+
+    [Fact]
+    public async Task Driver_FailStop_OtherRequiresNoteBetweenOneAndTwoHundredCharacters()
+    {
+        var bookings = Enumerable.Range(14, 4)
+            .Select(number => CreateBooking($"KL-MANUAL{number}"))
+            .ToArray();
+        _factory.RouteStore.Reset(bookings);
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        await AssignRouteAsync(coordinatorClient, bookings);
+
+        using var driverClient = _factory.CreateClient();
+        await SignInAsAsync(driverClient, IdentityRoles.Driver);
+        foreach (var booking in bookings)
+        {
+            var actionUrl = $"/api/driver/route/stops/{booking.Id}";
+            var startResponse = await driverClient.PostAsync(
+                $"{actionUrl}/start?date={PickupDate:yyyy-MM-dd}",
+                null);
+            Assert.Equal(HttpStatusCode.NoContent, startResponse.StatusCode);
+        }
+
+        var emptyNoteResponse = await FailWithOtherAsync(driverClient, bookings[0], string.Empty);
+        var oversizedNoteResponse = await FailWithOtherAsync(
+            driverClient,
+            bookings[1],
+            new string('x', 201));
+        var oneCharacterResponse = await FailWithOtherAsync(driverClient, bookings[2], "x");
+        var twoHundredCharacters = new string('x', 200);
+        var twoHundredCharactersResponse = await FailWithOtherAsync(
+            driverClient,
+            bookings[3],
+            twoHundredCharacters);
+
+        Assert.Equal(HttpStatusCode.BadRequest, emptyNoteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, oversizedNoteResponse.StatusCode);
+        Assert.Equal(BookingStatus.EnRoute, bookings[0].Status);
+        Assert.Equal(BookingStatus.EnRoute, bookings[1].Status);
+        Assert.Equal(HttpStatusCode.NoContent, oneCharacterResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, twoHundredCharactersResponse.StatusCode);
+        Assert.Equal(BookingStatus.Failed, bookings[2].Status);
+        Assert.Equal("x", bookings[2].FailureNote);
+        Assert.Equal(BookingStatus.Failed, bookings[3].Status);
+        Assert.Equal(twoHundredCharacters, bookings[3].FailureNote);
+    }
+
+    [Fact]
     public async Task ListAssignmentPickups_OnlyScheduledBookingsAreOffered()
     {
         var scheduled = CreateBooking("KL-MANUAL04");
@@ -264,6 +376,28 @@ public sealed class ManualRouteTests :
         var response = await client.PostAsync($"/test/sign-in/{role}", null);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
+
+    private static async Task AssignRouteAsync(HttpClient coordinatorClient, params Booking[] bookings)
+    {
+        var response = await coordinatorClient.PostAsJsonAsync(
+            "/api/coordinator/routes",
+            new
+            {
+                driverId = "customer-test-id",
+                pickupDate = PickupDate,
+                bookingIds = bookings.Select(booking => booking.Id).ToArray()
+            });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static Task<HttpResponseMessage> FailWithOtherAsync(
+        HttpClient driverClient,
+        Booking booking,
+        string note) =>
+        driverClient.PostAsJsonAsync(
+            $"/api/driver/route/stops/{booking.Id}/failed?date={PickupDate:yyyy-MM-dd}",
+            new { reason = "Other", note });
 
     private sealed record AssignedRouteResponse(Guid RouteId, string Status);
 
@@ -441,6 +575,10 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
                     booking.Latitude,
                     booking.Longitude,
                     stop.ArrivedAt,
+                    booking.FailureReason is { } reason
+                        ? PickupFailureReasonNames.Format(reason)
+                        : null,
+                    booking.FailureNote,
                     booking.Items.Select(item =>
                         new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
             })

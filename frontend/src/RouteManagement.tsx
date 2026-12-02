@@ -28,6 +28,8 @@ type RouteStop = {
   suburb: string
   slot: string
   status: string
+  failureReason: string | null
+  failureNote: string | null
   sequenceNumber: number
   items: Array<{ sizePreset: string; weightKg: number }>
 }
@@ -340,6 +342,12 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
                   return (
                     <li key={bookingId}>
                       <strong>{stop.reference}</strong> — {stop.address} ({stop.slot})
+                      {stop.status === 'Failed' && stop.failureReason && (
+                        <p>
+                          Failed — {stop.failureReason}
+                          {stop.failureNote && `: ${stop.failureNote}`}
+                        </p>
+                      )}
                       <button
                         aria-label={`Move route stop ${stop.reference} up`}
                         disabled={index === 0 || saving}

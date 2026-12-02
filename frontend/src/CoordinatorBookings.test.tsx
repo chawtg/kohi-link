@@ -85,6 +85,28 @@ describe('CoordinatorBookings', () => {
     )
   })
 
+  it('shows a failed pickup reason in the list and details', async () => {
+    const failedBooking = {
+      ...booking,
+      status: 'Failed',
+      failureReason: 'Customer not available',
+    }
+    const failedDetails = {
+      ...details,
+      ...failedBooking,
+      failureNote: null,
+    }
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockResolvedValueOnce(Response.json([failedBooking]))
+    fetchMock.mockResolvedValueOnce(Response.json(failedDetails))
+    render(<CoordinatorBookings apiBaseUrl="" />)
+
+    expect(await screen.findByText('Failure reason: Customer not available')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }))
+
+    expect(await screen.findByText('Customer not available')).toBeInTheDocument()
+  })
+
   it('accepts a Requested pickup and refreshes the requests', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock.mockResolvedValueOnce(Response.json([booking]))

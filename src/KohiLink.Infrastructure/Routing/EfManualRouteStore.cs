@@ -273,6 +273,10 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
                     booking.Latitude,
                     booking.Longitude,
                     stop.ArrivedAt,
+                    booking.FailureReason is { } reason
+                        ? PickupFailureReasonNames.Format(reason)
+                        : null,
+                    booking.FailureNote,
                     booking.Items.Select(item =>
                         new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
             })

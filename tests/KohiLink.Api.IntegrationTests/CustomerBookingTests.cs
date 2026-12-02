@@ -439,7 +439,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
                 booking.ChangeStatus(BookingStatus.Scheduled);
                 booking.ChangeStatus(BookingStatus.Assigned);
                 booking.ChangeStatus(BookingStatus.EnRoute);
-                booking.ChangeStatus(BookingStatus.Failed);
+                booking.MarkFailed(PickupFailureReason.CustomerNotAvailable, null);
                 break;
         }
 

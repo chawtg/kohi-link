@@ -42,6 +42,8 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(booking => booking.Slot).HasMaxLength(20).IsRequired();
             entity.Property(booking => booking.ContactNumber).HasMaxLength(50).IsRequired();
             entity.Property(booking => booking.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(booking => booking.FailureReason).HasConversion<string>().HasMaxLength(40);
+            entity.Property(booking => booking.FailureNote).HasMaxLength(200);
             entity.Property(booking => booking.RowVersion).IsConcurrencyToken();
             entity.Property(booking => booking.CreatedAt).IsRequired();
             entity.HasMany(booking => booking.Items)
