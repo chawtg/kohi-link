@@ -42,11 +42,19 @@ public static class DependencyInjection
         });
         services.Configure<OpenRouteServiceOptions>(
             configuration.GetSection(OpenRouteServiceOptions.SectionName));
+        services.Configure<RoutePlannerOptions>(
+            configuration.GetSection(RoutePlannerOptions.SectionName));
         services.AddHttpClient<IAddressGeocoder, OpenRouteServiceGeocoder>((provider, client) =>
         {
             var options = provider.GetRequiredService<IOptions<OpenRouteServiceOptions>>().Value;
             client.BaseAddress = new Uri(options.BaseAddress);
             client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddHttpClient<IRoutePlanner, OrsRoutePlanner>((provider, client) =>
+        {
+            var options = provider.GetRequiredService<IOptions<RoutePlannerOptions>>().Value;
+            client.BaseAddress = new Uri(options.OpenRouteService.BaseAddress);
+            client.Timeout = TimeSpan.FromSeconds(25);
         });
         return services.AddCustomerIdentity();
     }
@@ -125,6 +133,7 @@ public static class DependencyInjection
         services.AddScoped<IVehicleStore, EfVehicleStore>();
         services.AddScoped<IDriverShiftStore, EfDriverShiftStore>();
         services.AddScoped<IManualRouteStore, EfManualRouteStore>();
+        services.AddScoped<IRouteSuggestionStore, EfRouteSuggestionStore>();
         services.AddScoped<IdentityCoordinatorBootstrapper>();
         return services;
     }

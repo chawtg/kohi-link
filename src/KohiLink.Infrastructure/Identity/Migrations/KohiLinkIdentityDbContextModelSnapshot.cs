@@ -268,10 +268,19 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                     b.Property<DateOnly>("PickupDate")
                         .HasColumnType("date");
 
+                    b.Property<DateTimeOffset?>("PlannedDepartureAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("TotalTravelTimeSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TotalWaitingTimeSeconds")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("VehicleId")
                         .HasColumnType("uuid");
@@ -285,6 +294,59 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                         .HasDatabaseName("IX_routes_DriverId_PickupDate");
 
                     b.ToTable("routes", (string)null);
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Routing.RoutePlanningRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("PickupDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("PickupDate", "CreatedAt");
+
+                    b.ToTable("planning_runs", (string)null);
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Routing.RoutePlanningUnassigned", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PlanningRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("PlanningRunId", "BookingId")
+                        .IsUnique();
+
+                    b.ToTable("planning_run_unassigned", (string)null);
                 });
 
             modelBuilder.Entity("KohiLink.Domain.Routing.RouteStop", b =>
@@ -303,10 +365,16 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("PlannedArrivalAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("RouteId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("SequenceNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("WaitingTimeSeconds")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
@@ -599,6 +667,21 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("KohiLink.Domain.Routing.RoutePlanningUnassigned", b =>
+                {
+                    b.HasOne("KohiLink.Domain.Bookings.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KohiLink.Domain.Routing.RoutePlanningRun", null)
+                        .WithMany("Unassigned")
+                        .HasForeignKey("PlanningRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("KohiLink.Domain.Routing.RouteStop", b =>
                 {
                     b.HasOne("KohiLink.Domain.Bookings.Booking", null)
@@ -673,6 +756,11 @@ namespace KohiLink.Infrastructure.Identity.Migrations
             modelBuilder.Entity("KohiLink.Domain.Routing.Route", b =>
                 {
                     b.Navigation("Stops");
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Routing.RoutePlanningRun", b =>
+                {
+                    b.Navigation("Unassigned");
                 });
 #pragma warning restore 612, 618
         }

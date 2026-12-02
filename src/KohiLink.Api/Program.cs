@@ -27,6 +27,8 @@ builder.Services.AddScoped<GetDriverRouteHandler>();
 builder.Services.AddScoped<UpdateDriverStopHandler>();
 builder.Services.AddScoped<AssignManualRouteHandler>();
 builder.Services.AddScoped<ReorderManualRouteHandler>();
+builder.Services.AddScoped<SuggestRoutesHandler>();
+builder.Services.AddScoped<GetLatestRouteSuggestionHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingStatusHistoryHandler>();
 builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
@@ -34,6 +36,11 @@ builder.Services.AddScoped<ListCustomerBookingsHandler>();
 var bookingRules = builder.Configuration.GetSection("BusinessRules").Get<BookingRules>()
     ?? throw new InvalidOperationException("BusinessRules must be configured.");
 builder.Services.AddSingleton(bookingRules);
+var routePlanningRules = builder.Configuration
+    .GetSection("BusinessRules:RoutePlanning")
+    .Get<RoutePlanningRules>()
+    ?? throw new InvalidOperationException("BusinessRules:RoutePlanning must be configured.");
+builder.Services.AddSingleton(routePlanningRules);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddKohiLinkInfrastructure(builder.Configuration);
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];

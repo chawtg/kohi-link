@@ -14,6 +14,8 @@ public sealed record AssignManualRouteRequest(
 
 public sealed record ReorderManualRouteRequest(Guid[]? BookingIds);
 public sealed record FailDriverStopRequest(string? Reason, string? Note);
+/// <summary>Requests a draft route suggestion for scheduled pickups on one date.</summary>
+public sealed record SuggestRoutesRequest(DateOnly PickupDate, string[]? DriverIds);
 
 public static class ManualRouteEndpoints
 {
@@ -78,6 +80,105 @@ public static class ManualRouteEndpoints
             return Results.Ok(result);
         })
         .WithName("ListCoordinatorRoutes");
+
+        routes.MapGet("/suggestion", async (
+            DateOnly? date,
+            GetLatestRouteSuggestionHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            if (!date.HasValue)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["date"] = ["A pickup date is required."]
+                });
+            }
+
+            var result = await handler.HandleAsync(date.Value, cancellationToken);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        })
+        .WithName("GetLatestRouteSuggestion")
+        .WithSummary("Get the latest route suggestion for a date")
+        .WithDescription("Returns the latest completed draft suggestion, including unassigned pickups.")
+        .Produces<CoordinatorRouteSuggestion>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesValidationProblem(StatusCodes.Status400BadRequest);
+
+        routes.MapPost("/suggest", async (
+            SuggestRoutesRequest request,
+            SuggestRoutesHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var result = await handler.HandleAsync(
+                    new SuggestRoutesCommand(request.PickupDate, request.DriverIds),
+                    cancellationToken);
+                return result.Status switch
+                {
+                    SuggestRoutesStatus.Suggested => Results.Ok(result.Suggestion),
+                    SuggestRoutesStatus.InvalidPickupDate => Results.ValidationProblem(
+                        new Dictionary<string, string[]>
+                        {
+                            ["pickupDate"] = ["A valid pickup date is required."]
+                        }),
+                    SuggestRoutesStatus.NoAvailableDrivers => Results.Conflict(new ProblemDetails
+                    {
+                        Status = StatusCodes.Status409Conflict,
+                        Title = "No available drivers",
+                        Detail = "No drivers with an available vehicle are working on this date."
+                    }),
+                    SuggestRoutesStatus.DriverSelectionRequired => Results.ValidationProblem(
+                        new Dictionary<string, string[]>
+                        {
+                            ["driverIds"] = ["Choose up to 3 drivers before suggesting routes."]
+                        }),
+                    SuggestRoutesStatus.InvalidDriverSelection => Results.ValidationProblem(
+                        new Dictionary<string, string[]>
+                        {
+                            ["driverIds"] = ["Choose up to 3 available drivers."]
+                        }),
+                    SuggestRoutesStatus.NoScheduledPickups => Results.Conflict(new ProblemDetails
+                    {
+                        Status = StatusCodes.Status409Conflict,
+                        Title = "No scheduled pickups",
+                        Detail = "There are no Scheduled pickups for this date."
+                    }),
+                    _ => throw new InvalidOperationException("Unknown route suggestion result.")
+                };
+            }
+            catch (RoutePlanningUnavailableException exception)
+            {
+                return Results.Problem(
+                    title: "Route suggestion is unavailable",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (InvalidRoutePlanException exception)
+            {
+                return Results.Problem(
+                    title: "Route suggestion could not be verified",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (RoutePlanningConflictException exception)
+            {
+                return Results.Problem(
+                    title: "Route planning data changed",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status409Conflict);
+            }
+        })
+        .WithName("SuggestCoordinatorRoutes")
+        .WithSummary("Suggest draft routes for scheduled pickups")
+        .WithDescription(
+            "Plans pickups for the selected date, saves valid results as drafts, "
+            + "and leaves pickup statuses unchanged.")
+        .Produces<CoordinatorRouteSuggestion>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status502BadGateway)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         routes.MapPost("/", async (
             AssignManualRouteRequest request,

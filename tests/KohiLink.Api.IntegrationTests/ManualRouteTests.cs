@@ -19,6 +19,8 @@ public sealed class ManualRouteTests :
     {
         _factory = factory;
         _factory.RouteStore.Reset();
+        _factory.SuggestionStore.Reset();
+        _factory.RoutePlanner.Reset();
     }
 
     [Fact]
@@ -336,6 +338,101 @@ public sealed class ManualRouteTests :
         Assert.Null(_factory.RouteStore.SavedRoute);
     }
 
+    [Fact]
+    public async Task SuggestRoutes_NoAvailableDrivers_ReturnsConflictWithoutCallingPlanner()
+    {
+        _factory.SuggestionStore.Reset([CreateBooking("KL-SUGGEST01")], []);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/coordinator/routes/suggest",
+            new { pickupDate = PickupDate });
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>();
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("No available drivers", problem!.Title);
+        Assert.Equal(0, _factory.RoutePlanner.CallCount);
+        Assert.Empty(_factory.SuggestionStore.SavedRoutes);
+    }
+
+    [Fact]
+    public async Task SuggestRoutes_MoreThanThreeDriversRequiresSelectionThenReturnsDraftSuggestion()
+    {
+        _factory.SuggestionStore.Reset(
+            [CreateBooking("KL-SUGGEST02")],
+            CreatePlanningDrivers(4));
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var missingSelection = await client.PostAsJsonAsync(
+            "/api/coordinator/routes/suggest",
+            new { pickupDate = PickupDate });
+        var validation = await missingSelection.Content
+            .ReadFromJsonAsync<ValidationProblemResponse>();
+
+        Assert.Equal(HttpStatusCode.BadRequest, missingSelection.StatusCode);
+        Assert.Contains("Choose up to 3", validation!.Errors["driverIds"][0]);
+        Assert.Equal(0, _factory.RoutePlanner.CallCount);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/coordinator/routes/suggest",
+            new { pickupDate = PickupDate, driverIds = new[] { "driver-1", "driver-2" } });
+        var suggestion = await response.Content.ReadFromJsonAsync<CoordinatorRouteSuggestion>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(suggestion);
+        Assert.Equal(1, _factory.RoutePlanner.CallCount);
+        Assert.Single(_factory.SuggestionStore.SavedRun!.Unassigned);
+        var savedPickups = await _factory.SuggestionStore.GetSuggestionDataAsync(
+            PickupDate,
+            CancellationToken.None);
+        Assert.Equal(BookingStatus.Scheduled, Assert.Single(savedPickups.Pickups).Status);
+    }
+
+    [Fact]
+    public async Task SuggestRoutes_ServiceUnavailable_ReturnsManualPlanningMessageAndCreatesNoRoutes()
+    {
+        _factory.SuggestionStore.Reset(
+            [CreateBooking("KL-SUGGEST03")],
+            CreatePlanningDrivers(1));
+        _factory.RoutePlanner.Failure = new RoutePlanningUnavailableException(
+            "Route suggestion is unavailable. You can still assign pickups manually.");
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/coordinator/routes/suggest",
+            new { pickupDate = PickupDate });
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("assign pickups manually", problem!.Detail);
+        Assert.Empty(_factory.SuggestionStore.SavedRoutes);
+        Assert.Null(_factory.SuggestionStore.SavedRun);
+    }
+
+    [Fact]
+    public async Task SuggestRoutes_DailyQuotaReached_ReturnsUnavailableWithoutCallingPlanner()
+    {
+        _factory.SuggestionStore.Reset(
+            [CreateBooking("KL-SUGGEST04")],
+            CreatePlanningDrivers(1));
+        _factory.SuggestionStore.CanStartRun = false;
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/coordinator/routes/suggest",
+            new { pickupDate = PickupDate });
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("daily quota", problem!.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, _factory.RoutePlanner.CallCount);
+        Assert.Empty(_factory.SuggestionStore.SavedRoutes);
+    }
+
     private static Booking CreateBooking(
         string reference,
         BookingStatus status = BookingStatus.Scheduled,
@@ -399,9 +496,24 @@ public sealed class ManualRouteTests :
             $"/api/driver/route/stops/{booking.Id}/failed?date={PickupDate:yyyy-MM-dd}",
             new { reason = "Other", note });
 
+    private static IReadOnlyList<RoutePlanningDriver> CreatePlanningDrivers(int count) =>
+        Enumerable.Range(1, count)
+            .Select(number => new RoutePlanningDriver(
+                $"driver-{number}",
+                $"Driver {number}",
+                Guid.NewGuid(),
+                $"VAN{number}",
+                100m,
+                1m,
+                new TimeOnly(9, 0),
+                new TimeOnly(17, 0)))
+            .ToArray();
+
     private sealed record AssignedRouteResponse(Guid RouteId, string Status);
 
     private sealed record ValidationProblemResponse(Dictionary<string, string[]> Errors);
+
+    private sealed record ProblemDetailsResponse(string? Title, string? Detail);
 }
 
 public sealed class RecordingManualRouteStore : IManualRouteStore
@@ -575,6 +687,8 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
                     booking.Latitude,
                     booking.Longitude,
                     stop.ArrivedAt,
+                    stop.PlannedArrivalAt,
+                    stop.WaitingTimeSeconds,
                     booking.FailureReason is { } reason
                         ? PickupFailureReasonNames.Format(reason)
                         : null,
@@ -590,6 +704,10 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
             route.PickupDate,
             route.VehicleId,
             _vehicle.Registration,
+            route.Status.ToString(),
+            route.PlannedDepartureAt,
+            route.TotalTravelTimeSeconds,
+            route.TotalWaitingTimeSeconds,
             stops);
     }
 }

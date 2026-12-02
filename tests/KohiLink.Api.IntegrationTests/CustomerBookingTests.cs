@@ -6,6 +6,7 @@ using KohiLink.Api.Endpoints;
 using KohiLink.Application.Bookings;
 using KohiLink.Application.Routing;
 using KohiLink.Domain.Bookings;
+using KohiLink.Domain.Routing;
 using KohiLink.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -461,6 +462,8 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         public RecordingBookingStore Store { get; } = new();
         public RecordingCustomerBookingReader BookingReader { get; } = new();
         public RecordingManualRouteStore RouteStore { get; } = new();
+        public RecordingRouteSuggestionStore SuggestionStore { get; } = new();
+        public RecordingRoutePlanner RoutePlanner { get; } = new();
         public RecordingAddressGeocoder Geocoder { get; } = new();
         public MutableTimeProvider Clock { get; } = new(
             new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero));
@@ -481,6 +484,8 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
                 services.RemoveAll<ICustomerBookingStore>();
                 services.RemoveAll<ICoordinatorBookingStore>();
                 services.RemoveAll<IManualRouteStore>();
+                services.RemoveAll<IRouteSuggestionStore>();
+                services.RemoveAll<IRoutePlanner>();
                 services.RemoveAll<IAddressGeocoder>();
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<IBookingStore>(Store);
@@ -488,6 +493,8 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
                 services.AddSingleton<ICustomerBookingStore>(Store);
                 services.AddSingleton<ICoordinatorBookingStore>(Store);
                 services.AddSingleton<IManualRouteStore>(RouteStore);
+                services.AddSingleton<IRouteSuggestionStore>(SuggestionStore);
+                services.AddSingleton<IRoutePlanner>(RoutePlanner);
                 services.AddSingleton<IAddressGeocoder>(Geocoder);
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddSingleton<IStartupFilter, CustomerBookingTestStartupFilter>();
@@ -595,6 +602,155 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         {
             History.Add(history);
             return Task.CompletedTask;
+        }
+    }
+
+    public sealed class RecordingRouteSuggestionStore : IRouteSuggestionStore
+    {
+        private IReadOnlyList<Booking> _pickups = [];
+        private IReadOnlyList<RoutePlanningDriver> _drivers = [];
+
+        public IReadOnlyList<Route> SavedRoutes { get; private set; } = [];
+        public RoutePlanningRun? SavedRun { get; private set; }
+        public RoutePlanningRun? FailedRun { get; private set; }
+        public CoordinatorRouteSuggestion? LatestSuggestion { get; private set; }
+        public int StartedRunCount { get; private set; }
+        public bool CanStartRun { get; set; } = true;
+
+        public void Reset(
+            IReadOnlyList<Booking>? pickups = null,
+            IReadOnlyList<RoutePlanningDriver>? drivers = null)
+        {
+            _pickups = pickups ?? [];
+            _drivers = drivers ?? [];
+            SavedRoutes = [];
+            SavedRun = null;
+            FailedRun = null;
+            LatestSuggestion = null;
+            StartedRunCount = 0;
+            CanStartRun = true;
+        }
+
+        public Task<bool> TryStartPlanningRunAsync(
+            RoutePlanningRun planningRun,
+            int dailyRequestLimit,
+            CancellationToken cancellationToken)
+        {
+            StartedRunCount++;
+            return Task.FromResult(CanStartRun);
+        }
+
+        public Task<RouteSuggestionData> GetSuggestionDataAsync(
+            DateOnly pickupDate,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new RouteSuggestionData(_pickups, _drivers));
+
+        public Task SaveSuggestionAsync(
+            DateOnly pickupDate,
+            IReadOnlyList<Route> routes,
+            RoutePlanningRun planningRun,
+            IReadOnlyList<RoutePlanningUnassigned> unassigned,
+            CancellationToken cancellationToken)
+        {
+            planningRun.Complete(unassigned);
+            SavedRoutes = routes;
+            SavedRun = planningRun;
+            var routesByDriver = _drivers.ToDictionary(driver => driver.DriverId);
+            var pickupsById = _pickups.ToDictionary(booking => booking.Id);
+            var routeViews = routes.Select(route => new ManualRouteView(
+                route.Id,
+                route.DriverId,
+                routesByDriver[route.DriverId].DriverName,
+                route.PickupDate,
+                route.VehicleId,
+                routesByDriver[route.DriverId].VehicleRegistration,
+                route.Status.ToString(),
+                route.PlannedDepartureAt,
+                route.TotalTravelTimeSeconds,
+                route.TotalWaitingTimeSeconds,
+                route.Stops.OrderBy(stop => stop.SequenceNumber)
+                    .Select(stop =>
+                    {
+                        var booking = pickupsById[stop.BookingId];
+                        return new ManualRouteStop(
+                            booking.Id,
+                            booking.Reference,
+                            booking.Address,
+                            booking.AccessNotes,
+                            booking.Suburb,
+                            booking.Slot,
+                            BookingStatusNames.Format(booking.Status),
+                            stop.SequenceNumber,
+                            booking.Latitude,
+                            booking.Longitude,
+                            stop.ArrivedAt,
+                            stop.PlannedArrivalAt,
+                            stop.WaitingTimeSeconds,
+                            null,
+                            null,
+                            booking.Items.Select(item =>
+                                new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
+                    })
+                    .ToArray()))
+                .ToArray();
+            LatestSuggestion = new(
+                planningRun.Id,
+                planningRun.PickupDate,
+                planningRun.CreatedAt,
+                routeViews,
+                planningRun.Unassigned
+                    .Select(item => new UnassignedPickup(
+                        item.BookingId,
+                        pickupsById[item.BookingId].Reference,
+                        item.Reason))
+                    .ToArray());
+            return Task.CompletedTask;
+        }
+
+        public Task FailPlanningRunAsync(
+            RoutePlanningRun planningRun,
+            CancellationToken cancellationToken)
+        {
+            FailedRun = planningRun;
+            return Task.CompletedTask;
+        }
+
+        public Task<CoordinatorRouteSuggestion?> GetSuggestionAsync(
+            Guid planningRunId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(LatestSuggestion);
+
+        public Task<CoordinatorRouteSuggestion?> GetLatestSuggestionAsync(
+            DateOnly pickupDate,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(LatestSuggestion);
+    }
+
+    public sealed class RecordingRoutePlanner : IRoutePlanner
+    {
+        public Func<RoutePlanInput, RoutePlanResult>? Plan { get; set; }
+        public RoutePlanningUnavailableException? Failure { get; set; }
+        public int CallCount { get; private set; }
+
+        public void Reset()
+        {
+            Plan = null;
+            Failure = null;
+            CallCount = 0;
+        }
+
+        public Task<RoutePlanResult> PlanAsync(
+            RoutePlanInput input,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            if (Failure is not null)
+            {
+                return Task.FromException<RoutePlanResult>(Failure);
+            }
+
+            return Task.FromResult(Plan?.Invoke(input)
+                ?? new RoutePlanResult([], input.Pickups.Select(pickup => pickup.Id).ToArray()));
         }
     }
 

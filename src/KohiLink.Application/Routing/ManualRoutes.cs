@@ -23,6 +23,7 @@ public sealed record ManualRouteDriverOption(
     decimal MaxLoadKg,
     decimal CargoVolumeM3);
 
+/// <summary>One pickup stop and its route-planning and execution details.</summary>
 public sealed record ManualRouteStop(
     Guid BookingId,
     string Reference,
@@ -35,12 +36,15 @@ public sealed record ManualRouteStop(
     double Latitude,
     double Longitude,
     DateTimeOffset? ArrivedAt,
+    DateTimeOffset? PlannedArrivalAt,
+    int? WaitingTimeSeconds,
     string? FailureReason,
     string? FailureNote,
     IReadOnlyList<ManualRouteItem> Items);
 
 public sealed record ManualRouteItem(string SizePreset, decimal WeightKg);
 
+/// <summary>A coordinator or driver view of a route and its ordered stops.</summary>
 public sealed record ManualRouteView(
     Guid Id,
     string DriverId,
@@ -48,6 +52,10 @@ public sealed record ManualRouteView(
     DateOnly PickupDate,
     Guid VehicleId,
     string VehicleRegistration,
+    string Status,
+    DateTimeOffset? PlannedDepartureAt,
+    int? TotalTravelTimeSeconds,
+    int? TotalWaitingTimeSeconds,
     IReadOnlyList<ManualRouteStop> Stops);
 
 public sealed record ManualRouteAssignmentData(

@@ -31,6 +31,8 @@ type RouteStop = {
   failureReason: string | null
   failureNote: string | null
   sequenceNumber: number
+  plannedArrivalAt: string | null
+  waitingTimeSeconds: number | null
   items: Array<{ sizePreset: string; weightKg: number }>
 }
 
@@ -41,7 +43,24 @@ type Route = {
   pickupDate: string
   vehicleId: string
   vehicleRegistration: string
+  status: string
+  plannedDepartureAt: string | null
+  totalTravelTimeSeconds: number | null
+  totalWaitingTimeSeconds: number | null
   stops: RouteStop[]
+}
+
+type RouteSuggestion = {
+  planningRunId: string
+  pickupDate: string
+  createdAt: string
+  longWaitMinutes: number
+  routes: Route[]
+  unassigned: Array<{
+    bookingId: string
+    reference: string
+    reason: string
+  }>
 }
 
 type RouteManagementProps = {
@@ -72,17 +91,36 @@ function moveItem(ids: string[], index: number, offset: number): string[] {
   return reordered
 }
 
+function displayDateTime(dateTime: string): string {
+  return new Intl.DateTimeFormat('en-NZ', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Pacific/Auckland',
+  }).format(new Date(dateTime))
+}
+
+function displayDuration(seconds: number): string {
+  const minutes = Math.round(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  const remainingMinutes = minutes % 60
+  if (hours === 0) return `${remainingMinutes} min`
+  return remainingMinutes === 0 ? `${hours} hr` : `${hours} hr ${remainingMinutes} min`
+}
+
 export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
   const [pickupDate, setPickupDate] = useState(getAucklandDate)
   const [pickups, setPickups] = useState<Pickup[]>([])
   const [drivers, setDrivers] = useState<Driver[]>([])
   const [routes, setRoutes] = useState<Route[]>([])
+  const [suggestion, setSuggestion] = useState<RouteSuggestion | null>(null)
   const [driverId, setDriverId] = useState('')
+  const [selectedSuggestionDriverIds, setSelectedSuggestionDriverIds] = useState<string[]>([])
   const [selectedPickupIds, setSelectedPickupIds] = useState<string[]>([])
   const [routeOrderId, setRouteOrderId] = useState<string | null>(null)
   const [reorderedStopIds, setReorderedStopIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [refreshVersion, setRefreshVersion] = useState(0)
@@ -101,8 +139,11 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
       fetch(`${apiBaseUrl}/api/coordinator/routes?date=${pickupDate}`, {
         credentials: 'include',
       }),
+      fetch(`${apiBaseUrl}/api/coordinator/routes/suggestion?date=${pickupDate}`, {
+        credentials: 'include',
+      }),
     ])
-      .then(async ([pickupResponse, driverResponse, routeResponse]) => {
+      .then(async ([pickupResponse, driverResponse, routeResponse, suggestionResponse]) => {
         for (const [response, fallback] of [
           [pickupResponse, 'Could not load scheduled pickups.'],
           [driverResponse, 'Could not load available drivers.'],
@@ -110,22 +151,41 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
         ] as const) {
           if (!response.ok) throw new Error(await responseError(response, fallback))
         }
-        return await Promise.all([
+        if (!suggestionResponse.ok && suggestionResponse.status !== 404) {
+          throw new Error(await responseError(
+            suggestionResponse,
+            'Could not load the route suggestion.',
+          ))
+        }
+        const [nextPickups, nextDrivers, nextRoutes] = await Promise.all([
           pickupResponse.json() as Promise<Pickup[]>,
           driverResponse.json() as Promise<Driver[]>,
           routeResponse.json() as Promise<Route[]>,
         ])
+        const nextSuggestion = suggestionResponse.ok
+          ? await suggestionResponse.json() as RouteSuggestion
+          : null
+        return [nextPickups, nextDrivers, nextRoutes, nextSuggestion] as const
       })
-      .then(([nextPickups, nextDrivers, nextRoutes]) => {
+      .then(([nextPickups, nextDrivers, nextRoutes, nextSuggestion]) => {
         if (!active) return
         setPickups(nextPickups)
         setDrivers(nextDrivers)
         setRoutes(nextRoutes)
+        setSuggestion(nextSuggestion)
+        const availableForSuggestion = nextDrivers.filter((driver) =>
+          !nextRoutes.some((route) => route.driverId === driver.driverId))
+        setSelectedSuggestionDriverIds(availableForSuggestion.length <= 3
+          ? availableForSuggestion.map((driver) => driver.driverId)
+          : [])
         setSelectedPickupIds([])
+        const routeManagementDrivers = nextDrivers.filter((driver) =>
+          nextRoutes.some((route) => route.driverId === driver.driverId)
+          || !nextSuggestion?.routes.some((route) => route.driverId === driver.driverId))
         setDriverId((current) =>
-          nextDrivers.some((driver) => driver.driverId === current)
+          routeManagementDrivers.some((driver) => driver.driverId === current)
             ? current
-            : nextDrivers[0]?.driverId ?? '')
+            : routeManagementDrivers[0]?.driverId ?? '')
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -224,10 +284,59 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
     }
   }
 
+  async function suggestRoutes() {
+    const availableForSuggestion = drivers.filter((driver) =>
+      !routes.some((route) => route.driverId === driver.driverId))
+    const driverIds = availableForSuggestion.length > 3
+      ? selectedSuggestionDriverIds
+      : availableForSuggestion.map((driver) => driver.driverId)
+    setSuggesting(true)
+    setError('')
+    setMessage('')
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/coordinator/routes/suggest`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pickupDate, driverIds }),
+      })
+      if (!response.ok) {
+        throw new Error(await responseError(response, 'Could not suggest routes.'))
+      }
+
+      setSuggestion(await response.json() as RouteSuggestion)
+      setMessage('Route suggestion ready for review.')
+      setLoading(true)
+      setRefreshVersion((version) => version + 1)
+    } catch (suggestionError) {
+      setError(suggestionError instanceof Error
+        ? suggestionError.message
+        : 'Could not suggest routes. Please try again.')
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
+  function toggleSuggestionDriver(driverId: string, checked: boolean) {
+    setSelectedSuggestionDriverIds((current) => {
+      if (checked) {
+        return current.length >= 3 || current.includes(driverId)
+          ? current
+          : [...current, driverId]
+      }
+      return current.filter((id) => id !== driverId)
+    })
+  }
+
   const pickupById = useMemo(
     () => new Map(pickups.map((pickup) => [pickup.id, pickup])),
     [pickups],
   )
+  const suggestionDrivers = drivers.filter((driver) =>
+    !routes.some((route) => route.driverId === driver.driverId))
+  const routeManagementDrivers = drivers.filter((driver) =>
+    routes.some((route) => route.driverId === driver.driverId)
+    || !suggestion?.routes.some((route) => route.driverId === driver.driverId))
 
   return (
     <section aria-labelledby="manual-routes-heading">
@@ -252,6 +361,100 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
       {loading && <p>Loading route planning data…</p>}
       {pickupDate && !loading && !error && (
         <>
+          <section aria-labelledby="suggest-routes-heading">
+            <h3 id="suggest-routes-heading">Suggest routes</h3>
+            {suggestionDrivers.length === 0
+              ? <p>No available drivers</p>
+              : (
+                <>
+                  {suggestionDrivers.length > 3 && (
+                    <fieldset>
+                      <legend>Choose up to 3 drivers</legend>
+                      {suggestionDrivers.map((driver) => (
+                        <label key={driver.driverId}>
+                          <input
+                            checked={selectedSuggestionDriverIds.includes(driver.driverId)}
+                            disabled={
+                              suggesting
+                              || (!selectedSuggestionDriverIds.includes(driver.driverId)
+                                && selectedSuggestionDriverIds.length >= 3)
+                            }
+                            type="checkbox"
+                            onChange={(event) =>
+                              toggleSuggestionDriver(driver.driverId, event.target.checked)}
+                          />
+                          {driver.driverName} — {driver.vehicleRegistration}
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                  <button
+                    disabled={suggesting || (suggestionDrivers.length > 3
+                      && selectedSuggestionDriverIds.length === 0)}
+                    type="button"
+                    onClick={() => void suggestRoutes()}
+                  >
+                    {suggesting ? 'Suggesting routes…' : 'Suggest routes'}
+                  </button>
+                </>
+              )}
+          </section>
+
+          {suggestion && (
+            <section aria-labelledby="suggested-routes-heading">
+              <h3 id="suggested-routes-heading">Suggested routes — draft</h3>
+              {suggestion.routes.length === 0 && suggestion.unassigned.length === 0
+                ? <p>No routes or unassigned pickups in this suggestion.</p>
+                : null}
+              {suggestion.routes.map((route) => (
+                <article key={route.id}>
+                  <h4>{route.driverName}&rsquo;s route — {route.vehicleRegistration}</h4>
+                  {route.plannedDepartureAt && (
+                    <p>Planned depot departure: {displayDateTime(route.plannedDepartureAt)}</p>
+                  )}
+                  {route.totalTravelTimeSeconds !== null && (
+                    <p>
+                      Estimated travel time: {displayDuration(route.totalTravelTimeSeconds)}
+                      {route.totalWaitingTimeSeconds !== null
+                        ? ` · Total waiting: ${displayDuration(route.totalWaitingTimeSeconds)}`
+                        : ''}
+                    </p>
+                  )}
+                  <ol aria-label={`${route.driverName} suggested stops`}>
+                    {route.stops.map((stop) => (
+                      <li key={stop.bookingId}>
+                        <strong>{stop.reference}</strong> — {stop.address} ({stop.slot})
+                        {stop.plannedArrivalAt && (
+                          <p>Planned arrival: {displayDateTime(stop.plannedArrivalAt)}</p>
+                        )}
+                        {stop.waitingTimeSeconds !== null && (
+                          <p className={stop.waitingTimeSeconds > suggestion.longWaitMinutes * 60
+                            ? 'long-wait'
+                            : undefined}>
+                            Waiting time: {displayDuration(stop.waitingTimeSeconds)}
+                            {stop.waitingTimeSeconds > suggestion.longWaitMinutes * 60
+                              ? ' — Long wait'
+                              : ''}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </article>
+              ))}
+              {suggestion.unassigned.length > 0 && (
+                <>
+                  <h4>Unassigned pickups</h4>
+                  <ul aria-label="Unassigned pickups">
+                    {suggestion.unassigned.map((pickup) => (
+                      <li key={pickup.bookingId}>{pickup.reference} — {pickup.reason}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
+
           <label>
             Driver and vehicle
             <select
@@ -260,7 +463,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
               onChange={(event) => setDriverId(event.target.value)}
             >
               <option value="">Choose an available driver</option>
-              {drivers.map((driver) => (
+              {routeManagementDrivers.map((driver) => (
                 <option key={driver.driverId} value={driver.driverId}>
                   {driver.driverName} — {driver.vehicleRegistration}
                   {' '}({driver.maxLoadKg} kg, {driver.cargoVolumeM3} m³)

@@ -17,6 +17,8 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
     public DbSet<DriverShift> DriverShifts => Set<DriverShift>();
     public DbSet<Route> Routes => Set<Route>();
     public DbSet<RouteStop> RouteStops => Set<RouteStop>();
+    public DbSet<RoutePlanningRun> RoutePlanningRuns => Set<RoutePlanningRun>();
+    public DbSet<RoutePlanningUnassigned> RoutePlanningUnassigned => Set<RoutePlanningUnassigned>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -149,6 +151,9 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(route => route.VehicleId).IsRequired();
             entity.Property(route => route.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(route => route.CreatedAt).IsRequired();
+            entity.Property(route => route.PlannedDepartureAt);
+            entity.Property(route => route.TotalTravelTimeSeconds);
+            entity.Property(route => route.TotalWaitingTimeSeconds);
             entity.HasMany(route => route.Stops)
                 .WithOne()
                 .HasForeignKey(stop => stop.RouteId)
@@ -176,6 +181,36 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(stop => stop.SequenceNumber).IsRequired();
             entity.Property(stop => stop.IsActive).IsRequired();
             entity.Property(stop => stop.ArrivedAt).IsConcurrencyToken();
+            entity.Property(stop => stop.PlannedArrivalAt);
+            entity.Property(stop => stop.WaitingTimeSeconds);
+        });
+
+        builder.Entity<RoutePlanningRun>(entity =>
+        {
+            entity.ToTable("planning_runs");
+            entity.HasKey(run => run.Id);
+            entity.HasIndex(run => new { run.PickupDate, run.CreatedAt });
+            entity.Property(run => run.PickupDate).IsRequired();
+            entity.Property(run => run.CreatedAt).IsRequired();
+            entity.Property(run => run.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.HasIndex(run => run.CreatedAt);
+            entity.HasMany(run => run.Unassigned)
+                .WithOne()
+                .HasForeignKey(item => item.PlanningRunId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Navigation(run => run.Unassigned).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        builder.Entity<RoutePlanningUnassigned>(entity =>
+        {
+            entity.ToTable("planning_run_unassigned");
+            entity.HasKey(item => item.Id);
+            entity.HasIndex(item => new { item.PlanningRunId, item.BookingId }).IsUnique();
+            entity.HasOne<Booking>()
+                .WithMany()
+                .HasForeignKey(item => item.BookingId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(item => item.Reason).HasMaxLength(100).IsRequired();
         });
 
         builder.Entity<KohiLinkIdentityUser>()

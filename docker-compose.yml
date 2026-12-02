@@ -25,6 +25,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       Geocoding__OpenRouteService__ApiKey: ${ORS_API_KEY:-}
+      RoutePlanning__OpenRouteService__BaseAddress: https://api.heigit.org/vroom/v0
       PORT: "8080"
       ConnectionStrings__Default: Host=db;Port=5432;Database=kohilink;Username=kohilink;Password=kohilink_dev
       Cors__AllowedOrigins__0: http://localhost:5173

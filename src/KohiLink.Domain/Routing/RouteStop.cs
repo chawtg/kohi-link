@@ -8,6 +8,8 @@ public sealed class RouteStop
     public int SequenceNumber { get; private set; }
     public bool IsActive { get; private set; }
     public DateTimeOffset? ArrivedAt { get; private set; }
+    public DateTimeOffset? PlannedArrivalAt { get; private set; }
+    public int? WaitingTimeSeconds { get; private set; }
 
     private RouteStop()
     {
@@ -30,6 +32,17 @@ public sealed class RouteStop
         }
 
         SequenceNumber = sequenceNumber;
+    }
+
+    internal void SetPlan(DateTimeOffset plannedArrivalAt, int waitingTimeSeconds)
+    {
+        if (waitingTimeSeconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(waitingTimeSeconds));
+        }
+
+        PlannedArrivalAt = plannedArrivalAt;
+        WaitingTimeSeconds = waitingTimeSeconds;
     }
 
     public void RecordArrival(DateTimeOffset arrivedAt)
