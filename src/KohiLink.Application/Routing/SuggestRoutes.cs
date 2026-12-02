@@ -452,7 +452,7 @@ public sealed class SuggestRoutesHandler(
             return "Outside shift";
         }
 
-        return "Could not fit with other pickups";
+        return "Could not fit with the other pickups";
     }
 
     private static int ToSeconds(TimeOnly time) =>

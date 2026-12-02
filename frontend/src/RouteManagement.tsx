@@ -122,6 +122,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
   const [saving, setSaving] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [message, setMessage] = useState('')
   const [refreshVersion, setRefreshVersion] = useState(0)
 
@@ -169,6 +170,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
       })
       .then(([nextPickups, nextDrivers, nextRoutes, nextSuggestion]) => {
         if (!active) return
+        setLoadError('')
         setPickups(nextPickups)
         setDrivers(nextDrivers)
         setRoutes(nextRoutes)
@@ -189,7 +191,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error
+          setLoadError(loadError instanceof Error
             ? loadError.message
             : 'Could not load route planning data. Please try again.')
         }
@@ -351,6 +353,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
             setPickupDate(event.target.value)
             setLoading(true)
             setError('')
+            setLoadError('')
             setMessage('')
           }}
         />
@@ -358,8 +361,9 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
 
       {message && <p className="form-success" role="status">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
+      {loadError && <p className="form-error" role="alert">{loadError}</p>}
       {loading && <p>Loading route planning data…</p>}
-      {pickupDate && !loading && !error && (
+      {pickupDate && !loading && !loadError && (
         <>
           <section aria-labelledby="suggest-routes-heading">
             <h3 id="suggest-routes-heading">Suggest routes</h3>

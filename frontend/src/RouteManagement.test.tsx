@@ -187,6 +187,42 @@ describe('RouteManagement', () => {
     })
   })
 
+  it('shows a rejected suggestion error and keeps manual assignment available', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(pickups))
+      .mockResolvedValueOnce(Response.json([driver]))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(noSuggestion())
+      .mockResolvedValueOnce(Response.json(
+        {
+          title: 'Route suggestion could not be verified',
+          detail: 'The route service returned a stop outside its time window. '
+            + 'You can still assign pickups manually.',
+        },
+        { status: 502 },
+      ))
+      .mockResolvedValueOnce(Response.json({ routeId: 'route-1', status: 'Approved' }))
+      .mockResolvedValueOnce(Response.json(pickups))
+      .mockResolvedValueOnce(Response.json([driver]))
+      .mockResolvedValueOnce(Response.json([route]))
+      .mockResolvedValueOnce(noSuggestion())
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RouteManagement apiBaseUrl="" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Suggest routes' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The route service returned a stop outside its time window.',
+    )
+    const pickupCheckbox = screen.getByRole('checkbox', { name: /KL-00000001/ })
+    fireEvent.click(pickupCheckbox)
+    fireEvent.click(screen.getByRole('button', { name: 'Assign and confirm route' }))
+
+    expect(await screen.findByText('Pickups assigned and route confirmed.'))
+      .toBeInTheDocument()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(10))
+  })
+
   it('requires selecting up to three drivers when more than three are available', async () => {
     const drivers = [1, 2, 3, 4].map((number) => ({
       ...driver,

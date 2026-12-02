@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using KohiLink.Application.Bookings;
 using KohiLink.Application.Routing;
 using KohiLink.Infrastructure.Bookings;
@@ -54,6 +55,21 @@ public sealed class OrsRoutePlannerTests
         Assert.Contains("\"location\":[174.7,-36.8]", handler.RequestBody);
         Assert.Contains("\"capacity\":[200000,2000000]", handler.RequestBody);
         Assert.DoesNotContain("driver-1", handler.RequestBody);
+        using var requestDocument = JsonDocument.Parse(handler.RequestBody);
+        var jobs = requestDocument.RootElement.GetProperty("jobs");
+        Assert.Equal(
+            new[] { 32_400, 46_800 },
+            jobs[0].GetProperty("time_windows")[0].EnumerateArray()
+                .Select(value => value.GetInt32()));
+        Assert.Equal(
+            new[] { 46_800, 61_200 },
+            jobs[1].GetProperty("time_windows")[0].EnumerateArray()
+                .Select(value => value.GetInt32()));
+        Assert.Equal(
+            new[] { 32_400, 61_200 },
+            requestDocument.RootElement.GetProperty("vehicles")[0]
+                .GetProperty("time_window").EnumerateArray()
+                .Select(value => value.GetInt32()));
         Assert.Single(result.Routes);
         Assert.Equal(2, result.Routes[0].VehicleId);
         Assert.Equal(32400, result.Routes[0].DepartureSeconds);
