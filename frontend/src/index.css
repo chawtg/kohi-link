@@ -136,3 +136,119 @@ fieldset fieldset {
   color: #b54708;
   font-weight: 700;
 }
+
+.coordinator-dashboard {
+  margin: 1.5rem 0;
+}
+
+.coordinator-dashboard__header h3,
+.coordinator-dashboard__route h4 {
+  margin-bottom: 0.25rem;
+}
+
+.coordinator-dashboard__header p,
+.coordinator-dashboard__route header p,
+.coordinator-dashboard__updated {
+  color: #475467;
+  margin-top: 0.25rem;
+}
+
+.coordinator-dashboard__routes {
+  display: grid;
+  gap: 1rem;
+}
+
+.coordinator-dashboard__route {
+  border: 1px solid #d0d5dd;
+  border-radius: 0.5rem;
+  min-width: 0;
+  padding: 1rem;
+}
+
+.coordinator-dashboard__route > header {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+}
+
+.coordinator-dashboard__counts {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+  margin: 1rem 0;
+}
+
+.coordinator-dashboard__counts div {
+  background: #f2f4f7;
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+}
+
+.coordinator-dashboard__counts dt {
+  color: #475467;
+  font-size: 0.8rem;
+}
+
+.coordinator-dashboard__counts dd {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.125rem 0 0;
+}
+
+.coordinator-dashboard__pickups {
+  border-top: 1px solid #eaecf0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.coordinator-dashboard__pickup {
+  align-items: center;
+  border-bottom: 1px solid #eaecf0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+  padding: 0.75rem 0;
+}
+
+.coordinator-dashboard__pickup > div {
+  display: grid;
+}
+
+.coordinator-dashboard__status {
+  background: #f2f4f7;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.125rem 0.625rem;
+}
+
+.coordinator-dashboard__status--collected {
+  background: #dcfae6;
+  color: #067647;
+}
+
+.coordinator-dashboard__status--en-route {
+  background: #eff8ff;
+  color: #175cd3;
+}
+
+.coordinator-dashboard__status--failed {
+  background: #fee4e2;
+  color: #b42318;
+}
+
+.coordinator-dashboard__pickup--failed {
+  background: #fffbfa;
+  border-left: 3px solid #d92d20;
+  padding-left: 0.75rem;
+}
+
+.coordinator-dashboard__failure {
+  color: #b42318;
+  flex-basis: 100%;
+  margin: 0;
+}

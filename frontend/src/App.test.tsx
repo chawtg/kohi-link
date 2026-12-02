@@ -84,4 +84,21 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { name: 'Book a pickup' })).toHaveLength(1)
   })
+
+  it('shows the route dashboard to a signed-in coordinator', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/auth/me')) {
+        return Promise.resolve(Response.json({ role: 'Coordinator' }))
+      }
+      if (url.includes('/api/coordinator/routes?date=')) {
+        return Promise.resolve(Response.json([]))
+      }
+      return Promise.resolve(new Response(null, { status: 401 }))
+    }))
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Today’s routes' })).toBeInTheDocument()
+    expect(await screen.findByText('No routes today')).toBeInTheDocument()
+  })
 })
