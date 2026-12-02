@@ -138,8 +138,8 @@ public static class BookingStatusEmailFormatter
             throw new InvalidOperationException("The planned arrival is outside the booked slot.");
         }
 
-        return $"{etaStart.ToString("h:mm tt", EmailCulture)} to "
-            + $"{etaEnd.ToString("h:mm tt", EmailCulture)} on "
+        return $"{etaStart.ToString("h:mm tt", CultureInfo.InvariantCulture)} to "
+            + $"{etaEnd.ToString("h:mm tt", CultureInfo.InvariantCulture)} on "
             + $"{pickupDate.ToString("d MMMM", EmailCulture)} (Auckland time)";
     }
 
