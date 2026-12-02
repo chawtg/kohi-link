@@ -431,6 +431,20 @@ public sealed class SuggestRoutesHandlerTests
             return Task.CompletedTask;
         }
 
+        public Task<RouteSuggestionEditData?> GetSuggestionForEditAsync(
+            Guid planningRunId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<RouteSuggestionEditData?>(null);
+
+        public Task SaveEditedSuggestionAsync(
+            Guid previousPlanningRunId,
+            RoutePlanningRun planningRun,
+            IReadOnlyList<Route> changedRoutes,
+            IReadOnlyList<Guid> removedRouteIds,
+            IReadOnlyList<RoutePlanningUnassigned> unassigned,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task FailPlanningRunAsync(
             RoutePlanningRun planningRun,
             CancellationToken cancellationToken)

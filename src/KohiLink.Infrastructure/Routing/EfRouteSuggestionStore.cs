@@ -5,6 +5,7 @@ using KohiLink.Domain.Bookings;
 using KohiLink.Domain.Routing;
 using KohiLink.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace KohiLink.Infrastructure.Routing;
 
@@ -112,6 +113,193 @@ public sealed class EfRouteSuggestionStore(KohiLinkIdentityDbContext dbContext) 
         await transaction.CommitAsync(cancellationToken);
     }
 
+    public async Task<RouteSuggestionEditData?> GetSuggestionForEditAsync(
+        Guid planningRunId,
+        CancellationToken cancellationToken)
+    {
+        var pickupDate = await dbContext.RoutePlanningRuns
+            .AsNoTracking()
+            .Where(run => run.Id == planningRunId
+                && run.Status == RoutePlanningRunStatus.Completed)
+            .Select(run => (DateOnly?)run.PickupDate)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (!pickupDate.HasValue)
+        {
+            return null;
+        }
+
+        var latestRunId = await dbContext.RoutePlanningRuns
+            .AsNoTracking()
+            .Where(run =>
+                run.PickupDate == pickupDate.Value
+                && run.Status == RoutePlanningRunStatus.Completed)
+            .OrderByDescending(run => run.CreatedAt)
+            .ThenByDescending(run => run.Id)
+            .Select(run => (Guid?)run.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (latestRunId != planningRunId)
+        {
+            return null;
+        }
+
+        var planningRun = await dbContext.RoutePlanningRuns
+            .Include(run => run.Unassigned)
+            .SingleAsync(run => run.Id == planningRunId, cancellationToken);
+        var routes = await dbContext.Routes
+            .Include(route => route.Stops)
+            .Where(route =>
+                route.PickupDate == pickupDate.Value && route.Status == RouteStatus.Draft)
+            .ToArrayAsync(cancellationToken);
+        var routeDriverIds = routes.Select(route => route.DriverId).Distinct().ToArray();
+        var drivers = await (
+            from shift in dbContext.DriverShifts.AsNoTracking()
+            join user in dbContext.Users.AsNoTracking() on shift.DriverId equals user.Id
+            join vehicle in dbContext.Vehicles.AsNoTracking() on shift.VehicleId equals vehicle.Id
+            where routeDriverIds.Contains(shift.DriverId)
+                && shift.ShiftDate == pickupDate.Value
+                && vehicle.IsAvailable
+            select new RoutePlanningDriver(
+                shift.DriverId,
+                user.FullName,
+                vehicle.Id,
+                vehicle.Registration,
+                vehicle.MaxLoadKg,
+                vehicle.CargoVolumeM3,
+                shift.StartTime,
+                shift.EndTime))
+            .ToArrayAsync(cancellationToken);
+        var bookingIds = routes.SelectMany(route => route.Stops)
+            .Where(stop => stop.IsActive)
+            .Select(stop => stop.BookingId)
+            .Concat(planningRun.Unassigned.Select(item => item.BookingId))
+            .Distinct()
+            .ToArray();
+        var pickups = await dbContext.Bookings
+            .AsNoTracking()
+            .Include(booking => booking.Items)
+            .Where(booking => bookingIds.Contains(booking.Id))
+            .ToArrayAsync(cancellationToken);
+
+        if (routes.Any(route =>
+                drivers.All(driver =>
+                    driver.DriverId != route.DriverId || driver.VehicleId != route.VehicleId))
+            || pickups.Length != bookingIds.Length
+            || pickups.Any(booking =>
+                booking.PickupDate != pickupDate.Value || booking.Status != BookingStatus.Scheduled))
+        {
+            throw new RoutePlanningConflictException(
+                "The route suggestion changed. Reload and try again.");
+        }
+
+        return new(planningRun, routes, drivers, pickups);
+    }
+
+    public async Task SaveEditedSuggestionAsync(
+        Guid previousPlanningRunId,
+        RoutePlanningRun planningRun,
+        IReadOnlyList<Route> changedRoutes,
+        IReadOnlyList<Guid> removedRouteIds,
+        IReadOnlyList<RoutePlanningUnassigned> unassigned,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+        var latestRunId = await dbContext.RoutePlanningRuns
+            .Where(run =>
+                run.PickupDate == planningRun.PickupDate
+                && run.Status == RoutePlanningRunStatus.Completed)
+            .OrderByDescending(run => run.CreatedAt)
+            .ThenByDescending(run => run.Id)
+            .Select(run => (Guid?)run.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (latestRunId != previousPlanningRunId)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new RoutePlanningConflictException(
+                "The route suggestion changed. Reload and try again.");
+        }
+
+        var routeIds = changedRoutes.Select(route => route.Id)
+            .Concat(removedRouteIds)
+            .Distinct()
+            .ToArray();
+        var currentRoutes = await dbContext.Routes
+            .Include(route => route.Stops)
+            .Where(route => routeIds.Contains(route.Id))
+            .ToArrayAsync(cancellationToken);
+        if (currentRoutes.Length != routeIds.Length
+            || currentRoutes.Any(route =>
+                route.Status != RouteStatus.Draft
+                || route.PickupDate != planningRun.PickupDate))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new RoutePlanningConflictException(
+                "A route changed while it was being reviewed. Reload and try again.");
+        }
+
+        var changedBookingIds = changedRoutes.SelectMany(route => route.Stops)
+            .Select(stop => stop.BookingId)
+            .Concat(unassigned.Select(item => item.BookingId))
+            .Distinct()
+            .ToArray();
+        var currentPickups = await dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => changedBookingIds.Contains(booking.Id))
+            .Select(booking => new { booking.Id, booking.PickupDate, booking.Status })
+            .ToArrayAsync(cancellationToken);
+        if (currentPickups.Length != changedBookingIds.Length
+            || currentPickups.Any(booking =>
+                booking.PickupDate != planningRun.PickupDate
+                || booking.Status != BookingStatus.Scheduled))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new RoutePlanningConflictException(
+                "A pickup changed while the route was being reviewed. Reload and try again.");
+        }
+
+        await dbContext.RouteStops
+            .Where(stop => routeIds.Contains(stop.RouteId))
+            .ExecuteUpdateAsync(
+                updates => updates.SetProperty(
+                    stop => stop.SequenceNumber,
+                    stop => -stop.SequenceNumber),
+                cancellationToken);
+        foreach (var entry in dbContext.ChangeTracker.Entries<RouteStop>()
+                     .Where(entry => routeIds.Contains(entry.Entity.RouteId)
+                         && entry.State != EntityState.Added))
+        {
+            var sequence = entry.Property(stop => stop.SequenceNumber);
+            sequence.OriginalValue = -sequence.OriginalValue;
+            sequence.IsModified = true;
+        }
+
+        var routesToRemove = currentRoutes
+            .Where(route => removedRouteIds.Contains(route.Id))
+            .ToArray();
+        dbContext.Routes.RemoveRange(routesToRemove);
+        planningRun.Complete(unassigned);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new RoutePlanningConflictException(
+                "A route or pickup changed while the route was being reviewed. Reload and try again.",
+                exception);
+        }
+        catch (DbUpdateException exception) when (IsRouteEditConflict(exception))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new RoutePlanningConflictException(
+                "A route or pickup changed while the route was being reviewed. Reload and try again.",
+                exception);
+        }
+    }
+
     public async Task<bool> TryStartPlanningRunAsync(
         RoutePlanningRun planningRun,
         int dailyRequestLimit,
@@ -147,7 +335,16 @@ public sealed class EfRouteSuggestionStore(KohiLinkIdentityDbContext dbContext) 
             throw new InvalidOperationException("Only a failed planning run can be saved as failed.");
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        var updated = await dbContext.RoutePlanningRuns
+            .Where(run => run.Id == planningRun.Id && run.Status == RoutePlanningRunStatus.Running)
+            .ExecuteUpdateAsync(
+                updates => updates.SetProperty(run => run.Status, RoutePlanningRunStatus.Failed),
+                cancellationToken);
+        if (updated != 1)
+        {
+            throw new RoutePlanningConflictException(
+                "The route planning request changed before its failure could be recorded.");
+        }
     }
 
     public async Task<CoordinatorRouteSuggestion?> GetLatestSuggestionAsync(
@@ -225,10 +422,8 @@ public sealed class EfRouteSuggestionStore(KohiLinkIdentityDbContext dbContext) 
             .Where(user => user.Id == route.DriverId)
             .Select(user => user.FullName)
             .SingleAsync(cancellationToken);
-        var vehicleRegistration = await dbContext.Vehicles
-            .Where(vehicle => vehicle.Id == route.VehicleId)
-            .Select(vehicle => vehicle.Registration)
-            .SingleAsync(cancellationToken);
+        var vehicle = await dbContext.Vehicles
+            .SingleAsync(item => item.Id == route.VehicleId, cancellationToken);
         var bookingIds = route.Stops
             .Where(stop => stop.IsActive)
             .Select(stop => stop.BookingId)
@@ -272,11 +467,24 @@ public sealed class EfRouteSuggestionStore(KohiLinkIdentityDbContext dbContext) 
             driverName,
             route.PickupDate,
             route.VehicleId,
-            vehicleRegistration,
+            vehicle.Registration,
             route.Status.ToString(),
             route.PlannedDepartureAt,
             route.TotalTravelTimeSeconds,
             route.TotalWaitingTimeSeconds,
-            stops);
+            stops,
+            bookings.Values.Sum(booking =>
+                booking.Items.Sum(item => item.WeightKg)),
+            bookings.Values.Sum(PickupMetrics.GetVolumeM3),
+            vehicle.MaxLoadKg,
+            vehicle.CargoVolumeM3);
     }
+
+    private static bool IsRouteEditConflict(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_route_stops_RouteId_SequenceNumber"
+                or "IX_route_stops_BookingId_Active"
+        };
 }

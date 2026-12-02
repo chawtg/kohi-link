@@ -25,6 +25,12 @@ public sealed record RouteSuggestionData(
     IReadOnlyList<Booking> Pickups,
     IReadOnlyList<RoutePlanningDriver> Drivers);
 
+public sealed record RouteSuggestionEditData(
+    RoutePlanningRun PlanningRun,
+    IReadOnlyList<Route> Routes,
+    IReadOnlyList<RoutePlanningDriver> Drivers,
+    IReadOnlyList<Booking> Pickups);
+
 public sealed record RoutePlanPickup(
     int Id,
     Guid BookingId,
@@ -82,6 +88,18 @@ public interface IRouteSuggestionStore
         DateOnly pickupDate,
         IReadOnlyList<Route> routes,
         RoutePlanningRun planningRun,
+        IReadOnlyList<RoutePlanningUnassigned> unassigned,
+        CancellationToken cancellationToken);
+
+    Task<RouteSuggestionEditData?> GetSuggestionForEditAsync(
+        Guid planningRunId,
+        CancellationToken cancellationToken);
+
+    Task SaveEditedSuggestionAsync(
+        Guid previousPlanningRunId,
+        RoutePlanningRun planningRun,
+        IReadOnlyList<Route> changedRoutes,
+        IReadOnlyList<Guid> removedRouteIds,
         IReadOnlyList<RoutePlanningUnassigned> unassigned,
         CancellationToken cancellationToken);
 
@@ -145,7 +163,8 @@ public sealed class InvalidRoutePlanException : Exception
 
 public sealed class RoutePlanningConflictException : Exception
 {
-    public RoutePlanningConflictException(string message) : base(message)
+    public RoutePlanningConflictException(string message, Exception? innerException = null)
+        : base(message, innerException)
     {
     }
 }
@@ -434,7 +453,7 @@ public sealed class SuggestRoutesHandler(
         IReadOnlyList<RoutePlanningDriver> drivers)
     {
         var weightKg = booking.Items.Sum(item => item.WeightKg);
-        var volumeM3 = ListManualPickupsHandler.GetVolumeM3(booking);
+        var volumeM3 = PickupMetrics.GetVolumeM3(booking);
         if (drivers.All(driver =>
                 weightKg > driver.MaxLoadKg || volumeM3 > driver.CargoVolumeM3))
         {

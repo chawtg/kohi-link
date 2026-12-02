@@ -56,7 +56,11 @@ public sealed record ManualRouteView(
     DateTimeOffset? PlannedDepartureAt,
     int? TotalTravelTimeSeconds,
     int? TotalWaitingTimeSeconds,
-    IReadOnlyList<ManualRouteStop> Stops);
+    IReadOnlyList<ManualRouteStop> Stops,
+    decimal TotalWeightKg = 0m,
+    decimal TotalVolumeM3 = 0m,
+    decimal MaxLoadKg = 0m,
+    decimal CargoVolumeM3 = 0m);
 
 public sealed record ManualRouteAssignmentData(
     DriverShift? Shift,
@@ -65,7 +69,19 @@ public sealed record ManualRouteAssignmentData(
     IReadOnlyList<Booking> SelectedBookings,
     IReadOnlyList<Booking> ExistingBookings);
 
+public sealed record RouteApprovalData(
+    Route Route,
+    Vehicle Vehicle,
+    IReadOnlyList<Booking> Pickups);
+
 public sealed record DriverStopUpdateData(RouteStop Stop, Booking Booking);
+
+public static class PickupMetrics
+{
+    public static decimal GetVolumeM3(Booking booking) =>
+        booking.Items.Sum(item =>
+            (decimal)item.LengthCm * item.WidthCm * item.HeightCm / 1_000_000m);
+}
 
 public interface IManualRouteStore
 {
@@ -101,6 +117,15 @@ public interface IManualRouteStore
 
     Task SaveRouteAsync(Route route, CancellationToken cancellationToken);
 
+    Task<RouteApprovalData?> GetRouteApprovalDataAsync(
+        Guid routeId,
+        CancellationToken cancellationToken);
+
+    Task SaveApprovedRouteAsync(
+        Route route,
+        IReadOnlyList<BookingStatusHistory> history,
+        CancellationToken cancellationToken);
+
     Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
         string driverId,
         DateOnly pickupDate,
@@ -129,12 +154,8 @@ public sealed class ListManualPickupsHandler(IManualRouteStore store)
             booking.Slot,
             booking.Suburb,
             booking.Items.Sum(item => item.WeightKg),
-            GetVolumeM3(booking))).ToArray();
+            PickupMetrics.GetVolumeM3(booking))).ToArray();
     }
-
-    internal static decimal GetVolumeM3(Booking booking) =>
-        booking.Items.Sum(item =>
-            (decimal)item.LengthCm * item.WidthCm * item.HeightCm / 1_000_000m);
 }
 
 public sealed class ListManualRouteDriversHandler(IManualRouteStore store)
@@ -248,7 +269,7 @@ public sealed class AssignManualRouteHandler(
         var allRouteBookings = data.ExistingBookings.Concat(data.SelectedBookings).ToArray();
         var totalWeightKg = allRouteBookings.Sum(booking =>
             booking.Items.Sum(item => item.WeightKg));
-        var totalVolumeM3 = allRouteBookings.Sum(ListManualPickupsHandler.GetVolumeM3);
+        var totalVolumeM3 = allRouteBookings.Sum(PickupMetrics.GetVolumeM3);
         var weightOverKg = Math.Max(0m, totalWeightKg - data.Vehicle.MaxLoadKg);
         var volumeOverM3 = Math.Max(0m, totalVolumeM3 - data.Vehicle.CargoVolumeM3);
         if (weightOverKg > 0 || volumeOverM3 > 0)

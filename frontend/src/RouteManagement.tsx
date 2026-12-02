@@ -47,6 +47,10 @@ type Route = {
   plannedDepartureAt: string | null
   totalTravelTimeSeconds: number | null
   totalWaitingTimeSeconds: number | null
+  totalWeightKg?: number
+  totalVolumeM3?: number
+  maxLoadKg?: number
+  cargoVolumeM3?: number
   stops: RouteStop[]
 }
 
@@ -116,6 +120,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
   const [driverId, setDriverId] = useState('')
   const [selectedSuggestionDriverIds, setSelectedSuggestionDriverIds] = useState<string[]>([])
   const [selectedPickupIds, setSelectedPickupIds] = useState<string[]>([])
+  const [moveTargetIds, setMoveTargetIds] = useState<Record<string, string>>({})
   const [routeOrderId, setRouteOrderId] = useState<string | null>(null)
   const [reorderedStopIds, setReorderedStopIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -175,6 +180,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
         setDrivers(nextDrivers)
         setRoutes(nextRoutes)
         setSuggestion(nextSuggestion)
+        setMoveTargetIds({})
         const availableForSuggestion = nextDrivers.filter((driver) =>
           !nextRoutes.some((route) => route.driverId === driver.driverId))
         setSelectedSuggestionDriverIds(availableForSuggestion.length <= 3
@@ -307,6 +313,7 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
       }
 
       setSuggestion(await response.json() as RouteSuggestion)
+      setMoveTargetIds({})
       setMessage('Route suggestion ready for review.')
       setLoading(true)
       setRefreshVersion((version) => version + 1)
@@ -316,6 +323,69 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
         : 'Could not suggest routes. Please try again.')
     } finally {
       setSuggesting(false)
+    }
+  }
+
+  async function moveSuggestedStop(
+    bookingId: string,
+    sourceRouteId: string | null,
+    targetRouteId: string,
+  ) {
+    if (!suggestion || !targetRouteId) return
+    setSaving(true)
+    setError('')
+    setMessage('')
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/api/coordinator/routes/suggestion/${suggestion.planningRunId}`
+          + `/stops/${bookingId}/move`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sourceRouteId, targetRouteId }),
+        },
+      )
+      if (!response.ok) {
+        throw new Error(await responseError(response, 'Could not move this pickup.'))
+      }
+
+      setSuggestion(await response.json() as RouteSuggestion)
+      setMessage('Pickup moved and route times recalculated.')
+    } catch (moveError) {
+      setError(moveError instanceof Error
+        ? moveError.message
+        : 'Could not move this pickup. Please try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function approveRoute(route: Route) {
+    setSaving(true)
+    setError('')
+    setMessage('')
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/api/coordinator/routes/${route.id}/approve`,
+        {
+          method: 'POST',
+          credentials: 'include',
+        },
+      )
+      if (!response.ok) {
+        throw new Error(await responseError(response, 'Could not approve this route.'))
+      }
+
+      setMessage(`${route.driverName}'s route approved.`)
+      setLoading(true)
+      setRefreshVersion((version) => version + 1)
+    } catch (approvalError) {
+      setError(approvalError instanceof Error
+        ? approvalError.message
+        : 'Could not approve this route. Please try again.')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -413,6 +483,26 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
               {suggestion.routes.map((route) => (
                 <article key={route.id}>
                   <h4>{route.driverName}&rsquo;s route — {route.vehicleRegistration}</h4>
+                  {route.totalWeightKg !== undefined && route.maxLoadKg !== undefined && (
+                    <p>
+                      Weight: {route.totalWeightKg} / {route.maxLoadKg} kg
+                      {route.totalWeightKg > route.maxLoadKg
+                        ? ` — Exceeds by ${Number(
+                          (route.totalWeightKg - route.maxLoadKg).toFixed(2),
+                        )} kg`
+                        : ''}
+                    </p>
+                  )}
+                  {route.totalVolumeM3 !== undefined && route.cargoVolumeM3 !== undefined && (
+                    <p>
+                      Volume: {route.totalVolumeM3} / {route.cargoVolumeM3} m³
+                      {route.totalVolumeM3 > route.cargoVolumeM3
+                        ? ` — Exceeds by ${Number(
+                          (route.totalVolumeM3 - route.cargoVolumeM3).toFixed(6),
+                        )} m³`
+                        : ''}
+                    </p>
+                  )}
                   {route.plannedDepartureAt && (
                     <p>Planned depot departure: {displayDateTime(route.plannedDepartureAt)}</p>
                   )}
@@ -441,9 +531,58 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
                               : ''}
                           </p>
                         )}
+                        {suggestion.routes.some(otherRoute => otherRoute.id !== route.id) && (
+                          <div>
+                            <label>
+                              Move to route
+                              <select
+                                aria-label={`Move ${stop.reference} to route`}
+                                value={moveTargetIds[stop.bookingId]
+                                  ?? suggestion.routes.find(
+                                    otherRoute => otherRoute.id !== route.id,
+                                  )?.id
+                                  ?? ''}
+                                onChange={(event) => setMoveTargetIds(current => ({
+                                  ...current,
+                                  [stop.bookingId]: event.target.value,
+                                }))}
+                              >
+                                {suggestion.routes
+                                  .filter(otherRoute => otherRoute.id !== route.id)
+                                  .map(otherRoute => (
+                                    <option key={otherRoute.id} value={otherRoute.id}>
+                                      {otherRoute.driverName}
+                                    </option>
+                                  ))}
+                              </select>
+                            </label>
+                            <button
+                              disabled={saving}
+                              type="button"
+                              onClick={() => void moveSuggestedStop(
+                                stop.bookingId,
+                                route.id,
+                                moveTargetIds[stop.bookingId]
+                                  ?? suggestion.routes.find(
+                                    otherRoute => otherRoute.id !== route.id,
+                                  )?.id
+                                  ?? '',
+                              )}
+                            >
+                              Move pickup
+                            </button>
+                          </div>
+                        )}
                       </li>
                     ))}
                   </ol>
+                  <button
+                    disabled={saving}
+                    type="button"
+                    onClick={() => void approveRoute(route)}
+                  >
+                    {saving ? 'Saving…' : `Approve ${route.driverName}'s route`}
+                  </button>
                 </article>
               ))}
               {suggestion.unassigned.length > 0 && (
@@ -451,7 +590,41 @@ export default function RouteManagement({ apiBaseUrl }: RouteManagementProps) {
                   <h4>Unassigned pickups</h4>
                   <ul aria-label="Unassigned pickups">
                     {suggestion.unassigned.map((pickup) => (
-                      <li key={pickup.bookingId}>{pickup.reference} — {pickup.reason}</li>
+                      <li key={pickup.bookingId}>
+                        {pickup.reference} — {pickup.reason}
+                        {suggestion.routes.length > 0 && (
+                          <div>
+                            <label>
+                              Move to route
+                              <select
+                                aria-label={`Move ${pickup.reference} to route`}
+                                value={moveTargetIds[pickup.bookingId] ?? suggestion.routes[0].id}
+                                onChange={(event) => setMoveTargetIds(current => ({
+                                  ...current,
+                                  [pickup.bookingId]: event.target.value,
+                                }))}
+                              >
+                                {suggestion.routes.map(route => (
+                                  <option key={route.id} value={route.id}>
+                                    {route.driverName}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <button
+                              disabled={saving}
+                              type="button"
+                              onClick={() => void moveSuggestedStop(
+                                pickup.bookingId,
+                                null,
+                                moveTargetIds[pickup.bookingId] ?? suggestion.routes[0].id,
+                              )}
+                            >
+                              Move pickup
+                            </button>
+                          </div>
+                        )}
+                      </li>
                     ))}
                   </ul>
                 </>

@@ -707,6 +707,91 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             return Task.CompletedTask;
         }
 
+        public Task<RouteSuggestionEditData?> GetSuggestionForEditAsync(
+            Guid planningRunId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<RouteSuggestionEditData?>(
+                LatestSuggestion is null
+                || SavedRun?.Id != planningRunId
+                    ? null
+                    : new RouteSuggestionEditData(
+                        SavedRun,
+                        SavedRoutes,
+                        _drivers,
+                        _pickups));
+
+        public Task SaveEditedSuggestionAsync(
+            Guid previousPlanningRunId,
+            RoutePlanningRun planningRun,
+            IReadOnlyList<Route> changedRoutes,
+            IReadOnlyList<Guid> removedRouteIds,
+            IReadOnlyList<RoutePlanningUnassigned> unassigned,
+            CancellationToken cancellationToken)
+        {
+            if (SavedRun?.Id != previousPlanningRunId)
+            {
+                throw new RoutePlanningConflictException("The route suggestion changed.");
+            }
+
+            planningRun.Complete(unassigned);
+            SavedRoutes = SavedRoutes
+                .Where(route => !removedRouteIds.Contains(route.Id)
+                    && changedRoutes.All(changed => changed.Id != route.Id))
+                .Concat(changedRoutes)
+                .ToArray();
+            SavedRun = planningRun;
+            var driversById = _drivers.ToDictionary(driver => driver.DriverId);
+            var pickupsById = _pickups.ToDictionary(booking => booking.Id);
+            var routeViews = SavedRoutes.Select(route => new ManualRouteView(
+                route.Id,
+                route.DriverId,
+                driversById[route.DriverId].DriverName,
+                route.PickupDate,
+                route.VehicleId,
+                driversById[route.DriverId].VehicleRegistration,
+                route.Status.ToString(),
+                route.PlannedDepartureAt,
+                route.TotalTravelTimeSeconds,
+                route.TotalWaitingTimeSeconds,
+                route.Stops.OrderBy(stop => stop.SequenceNumber)
+                    .Select(stop =>
+                    {
+                        var booking = pickupsById[stop.BookingId];
+                        return new ManualRouteStop(
+                            booking.Id,
+                            booking.Reference,
+                            booking.Address,
+                            booking.AccessNotes,
+                            booking.Suburb,
+                            booking.Slot,
+                            BookingStatusNames.Format(booking.Status),
+                            stop.SequenceNumber,
+                            booking.Latitude,
+                            booking.Longitude,
+                            stop.ArrivedAt,
+                            stop.PlannedArrivalAt,
+                            stop.WaitingTimeSeconds,
+                            null,
+                            null,
+                            booking.Items.Select(item =>
+                                new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
+                    })
+                    .ToArray()))
+                .ToArray();
+            LatestSuggestion = new(
+                planningRun.Id,
+                planningRun.PickupDate,
+                planningRun.CreatedAt,
+                routeViews,
+                planningRun.Unassigned
+                    .Select(item => new UnassignedPickup(
+                        item.BookingId,
+                        pickupsById[item.BookingId].Reference,
+                        item.Reason))
+                    .ToArray());
+            return Task.CompletedTask;
+        }
+
         public Task FailPlanningRunAsync(
             RoutePlanningRun planningRun,
             CancellationToken cancellationToken)

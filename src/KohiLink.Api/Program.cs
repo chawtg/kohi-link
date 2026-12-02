@@ -28,6 +28,8 @@ builder.Services.AddScoped<UpdateDriverStopHandler>();
 builder.Services.AddScoped<AssignManualRouteHandler>();
 builder.Services.AddScoped<ReorderManualRouteHandler>();
 builder.Services.AddScoped<SuggestRoutesHandler>();
+builder.Services.AddScoped<MoveSuggestedStopHandler>();
+builder.Services.AddScoped<ApproveRouteHandler>();
 builder.Services.AddScoped<GetLatestRouteSuggestionHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingStatusHistoryHandler>();

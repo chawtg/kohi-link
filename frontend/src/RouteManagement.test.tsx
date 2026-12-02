@@ -187,6 +187,157 @@ describe('RouteManagement', () => {
     })
   })
 
+  it('moves a suggested stop and displays recalculated totals and capacity violations', async () => {
+    const firstStop = {
+      ...route.stops[0],
+      bookingId: 'booking-1',
+      reference: 'KL-00000001',
+      items: [{ sizePreset: 'Small', weightKg: 2 }],
+      plannedArrivalAt: '2026-12-15T20:00:00Z',
+      waitingTimeSeconds: 0,
+    }
+    const secondStop = {
+      ...route.stops[1],
+      bookingId: 'booking-2',
+      reference: 'KL-00000002',
+      items: [{ sizePreset: 'Small', weightKg: 3 }],
+      plannedArrivalAt: '2026-12-15T20:30:00Z',
+      waitingTimeSeconds: 0,
+    }
+    const suggestion = {
+      planningRunId: 'run-edit-1',
+      pickupDate: '2026-12-15',
+      createdAt: '2026-12-14T20:00:00Z',
+      longWaitMinutes: 60,
+      routes: [
+        {
+          ...route,
+          id: 'route-1',
+          status: 'Draft',
+          totalTravelTimeSeconds: 3600,
+          totalWaitingTimeSeconds: 0,
+          totalWeightKg: 2,
+          totalVolumeM3: 0.006,
+          maxLoadKg: 10,
+          cargoVolumeM3: 0.1,
+          stops: [firstStop],
+        },
+        {
+          ...route,
+          id: 'route-2',
+          driverId: 'driver-2',
+          driverName: 'Terry Driver',
+          vehicleId: 'vehicle-2',
+          vehicleRegistration: 'XYZ123',
+          status: 'Draft',
+          totalTravelTimeSeconds: 1800,
+          totalWaitingTimeSeconds: 0,
+          totalWeightKg: 3,
+          totalVolumeM3: 0.006,
+          maxLoadKg: 10,
+          cargoVolumeM3: 0.1,
+          stops: [secondStop],
+        },
+      ],
+      unassigned: [],
+    }
+    const updatedSuggestion = {
+      ...suggestion,
+      planningRunId: 'run-edit-2',
+      routes: [
+        {
+          ...suggestion.routes[0],
+          totalTravelTimeSeconds: 900,
+          totalWeightKg: 0,
+          stops: [],
+        },
+        {
+          ...suggestion.routes[1],
+          totalTravelTimeSeconds: 2700,
+          totalWeightKg: 5,
+          maxLoadKg: 4,
+          stops: [secondStop, firstStop],
+        },
+      ],
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(pickups))
+      .mockResolvedValueOnce(Response.json([
+        driver,
+        { ...driver, driverId: 'driver-2', driverName: 'Terry Driver', vehicleId: 'vehicle-2' },
+      ]))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(suggestion))
+      .mockResolvedValueOnce(Response.json(updatedSuggestion))
+      .mockResolvedValueOnce(Response.json(pickups))
+      .mockResolvedValueOnce(Response.json([
+        driver,
+        { ...driver, driverId: 'driver-2', driverName: 'Terry Driver', vehicleId: 'vehicle-2' },
+      ]))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(updatedSuggestion))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RouteManagement apiBaseUrl="" />)
+
+    expect(await screen.findByText('Weight: 2 / 10 kg')).toBeInTheDocument()
+    const moveButtons = await screen.findAllByRole('button', { name: 'Move pickup' })
+    fireEvent.click(moveButtons[0])
+
+    expect(await screen.findByText('Pickup moved and route times recalculated.'))
+      .toBeInTheDocument()
+    expect(await screen.findByText('Weight: 5 / 4 kg — Exceeds by 1 kg'))
+      .toBeInTheDocument()
+    expect(screen.getByText((_, element) =>
+      element?.tagName === 'P'
+      && element.textContent?.includes('Estimated travel time: 45 min') === true,
+    )).toBeInTheDocument()
+    expect(fetchMock.mock.calls[4][0]).toBe(
+      '/api/coordinator/routes/suggestion/run-edit-1/stops/booking-1/move',
+    )
+    expect(JSON.parse(fetchMock.mock.calls[4][1].body as string)).toEqual({
+      sourceRouteId: 'route-1',
+      targetRouteId: 'route-2',
+    })
+  })
+
+  it('approves a draft route and surfaces capacity excess from the API', async () => {
+    const suggestion = {
+      planningRunId: 'run-approve-1',
+      pickupDate: '2026-12-15',
+      createdAt: '2026-12-14T20:00:00Z',
+      longWaitMinutes: 60,
+      routes: [{
+        ...route,
+        id: 'draft-route',
+        status: 'Draft',
+        totalWeightKg: 12,
+        totalVolumeM3: 0.02,
+        maxLoadKg: 10,
+        cargoVolumeM3: 0.01,
+      }],
+      unassigned: [],
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(pickups))
+      .mockResolvedValueOnce(Response.json([driver]))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(suggestion))
+      .mockResolvedValueOnce(Response.json(
+        { errors: { routeId: ['Vehicle capacity exceeded by 2 kg and 0.01 m³.'] } },
+        { status: 409 },
+      ))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RouteManagement apiBaseUrl="" />)
+
+    expect(await screen.findByText('Weight: 12 / 10 kg — Exceeds by 2 kg'))
+      .toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: "Approve Sam Driver's route" }))
+
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('Vehicle capacity exceeded by 2 kg and 0.01 m³.')
+    expect(fetchMock.mock.calls[4][0]).toBe('/api/coordinator/routes/draft-route/approve')
+  })
+
   it('shows a rejected suggestion error and keeps manual assignment available', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json(pickups))

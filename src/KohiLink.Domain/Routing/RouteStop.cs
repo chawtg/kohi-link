@@ -34,6 +34,17 @@ public sealed class RouteStop
         SequenceNumber = sequenceNumber;
     }
 
+    internal void MoveTo(Guid routeId, int sequenceNumber)
+    {
+        if (routeId == Guid.Empty || sequenceNumber < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(routeId));
+        }
+
+        RouteId = routeId;
+        SequenceNumber = sequenceNumber;
+    }
+
     internal void SetPlan(DateTimeOffset plannedArrivalAt, int waitingTimeSeconds)
     {
         if (waitingTimeSeconds < 0)

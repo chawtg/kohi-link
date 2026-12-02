@@ -101,6 +101,78 @@ public sealed class Route
 
         return true;
     }
+
+    public void TransferStopTo(Route destination, Guid bookingId)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (Status != RouteStatus.Draft
+            || destination.Status != RouteStatus.Draft
+            || Id == destination.Id
+            || PickupDate != destination.PickupDate)
+        {
+            throw new InvalidOperationException("Stops can only be moved between draft routes for the same date.");
+        }
+
+        var stop = _stops.SingleOrDefault(item => item.BookingId == bookingId)
+            ?? throw new InvalidOperationException("The pickup is not on the source route.");
+        if (destination._stops.Any(item => item.BookingId == bookingId))
+        {
+            throw new InvalidOperationException("A pickup cannot appear more than once on a route.");
+        }
+
+        _stops.Remove(stop);
+        stop.MoveTo(destination.Id, destination._stops.Count + 1);
+        destination._stops.Add(stop);
+    }
+
+    public void UpdateDraftPlan(
+        DateTimeOffset plannedDepartureAt,
+        int totalTravelTimeSeconds,
+        int totalWaitingTimeSeconds,
+        IEnumerable<PlannedRouteStop> stops)
+    {
+        if (Status != RouteStatus.Draft)
+        {
+            throw new InvalidOperationException("Only a draft route can be replanned.");
+        }
+
+        if (totalTravelTimeSeconds < 0 || totalWaitingTimeSeconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(totalTravelTimeSeconds));
+        }
+
+        var plannedStops = stops.ToArray();
+        if (plannedStops.Length == 0
+            || plannedStops.Select(stop => stop.BookingId).Distinct().Count() != plannedStops.Length
+            || !plannedStops.Select(stop => stop.BookingId).ToHashSet()
+                .SetEquals(_stops.Select(stop => stop.BookingId)))
+        {
+            throw new ArgumentException("The plan must include every route stop exactly once.", nameof(stops));
+        }
+
+        var stopsByBookingId = _stops.ToDictionary(stop => stop.BookingId);
+        for (var index = 0; index < plannedStops.Length; index++)
+        {
+            var plannedStop = plannedStops[index];
+            var routeStop = stopsByBookingId[plannedStop.BookingId];
+            routeStop.SetSequenceNumber(index + 1);
+            routeStop.SetPlan(plannedStop.PlannedArrivalAt, plannedStop.WaitingTimeSeconds);
+        }
+
+        PlannedDepartureAt = plannedDepartureAt;
+        TotalTravelTimeSeconds = totalTravelTimeSeconds;
+        TotalWaitingTimeSeconds = totalWaitingTimeSeconds;
+    }
+
+    public void Approve()
+    {
+        if (Status != RouteStatus.Draft || _stops.Count == 0)
+        {
+            throw new InvalidOperationException("Only a non-empty draft route can be approved.");
+        }
+
+        Status = RouteStatus.Approved;
+    }
 }
 
 public sealed record PlannedRouteStop(
