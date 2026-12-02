@@ -36,6 +36,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         _factory.Geocoder.Reset();
         _factory.Geocoder.Status = AddressLookupStatus.Found;
         _factory.Geocoder.Unavailable = false;
+        _factory.Notifications.Reset();
         _factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero);
     }
 
@@ -224,6 +225,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Equal([BookingStatus.Cancelled], _factory.Notifications.NotifiedStatuses);
         var history = Assert.Single(_factory.Store.History);
         Assert.Equal(initialStatus, history.FromStatus);
         Assert.Equal(BookingStatus.Cancelled, history.ToStatus);
@@ -246,6 +248,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             null);
         Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
         Assert.Single(_factory.Store.History);
+        Assert.Equal([BookingStatus.Cancelled], _factory.Notifications.NotifiedStatuses);
 
         var listResponse = await coordinatorClient.GetAsync(
             "/api/coordinator/bookings?status=Cancelled");
@@ -256,6 +259,24 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         var listedBooking = Assert.Single(bookings!);
         Assert.Equal(booking.Id, listedBooking.Id);
         Assert.Equal("Cancelled", listedBooking.Status);
+    }
+
+    [Fact]
+    public async Task CancelBooking_NotificationUnavailable_StatusIsSavedAndFailureIsLogged()
+    {
+        var booking = CreateCancellableBooking(BookingStatus.Scheduled);
+        _factory.Store.CustomerBookings.Add(booking);
+        _factory.Notifications.IsUnavailable = true;
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsync(
+            $"/api/bookings/{booking.Reference}/cancel",
+            null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Contains(booking.Reference, _factory.Notifications.FailedReferences);
     }
 
     [Theory]
@@ -579,6 +600,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         public RecordingRouteSuggestionStore SuggestionStore { get; } = new();
         public RecordingRoutePlanner RoutePlanner { get; } = new();
         public RecordingAddressGeocoder Geocoder { get; } = new();
+        public RecordingStatusNotificationService Notifications { get; } = new();
         public MutableTimeProvider Clock { get; } = new(
             new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero));
 
@@ -601,6 +623,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
                 services.RemoveAll<IRouteSuggestionStore>();
                 services.RemoveAll<IRoutePlanner>();
                 services.RemoveAll<IAddressGeocoder>();
+                services.RemoveAll<IBookingStatusNotificationService>();
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<IBookingStore>(Store);
                 services.AddSingleton<ICustomerBookingReader>(BookingReader);
@@ -610,9 +633,41 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
                 services.AddSingleton<IRouteSuggestionStore>(SuggestionStore);
                 services.AddSingleton<IRoutePlanner>(RoutePlanner);
                 services.AddSingleton<IAddressGeocoder>(Geocoder);
+                services.AddSingleton<IBookingStatusNotificationService>(Notifications);
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddSingleton<IStartupFilter, CustomerBookingTestStartupFilter>();
             });
+        }
+    }
+
+    public sealed class RecordingStatusNotificationService : IBookingStatusNotificationService
+    {
+        public List<BookingStatus> NotifiedStatuses { get; } = [];
+        public List<string> FailedReferences { get; } = [];
+        public bool IsUnavailable { get; set; }
+
+        public Task NotifyAsync(Booking booking, CancellationToken cancellationToken)
+        {
+            if (BookingStatusNotificationPolicy.ShouldNotify(booking.Status))
+            {
+                if (IsUnavailable)
+                {
+                    FailedReferences.Add(booking.Reference);
+                }
+                else
+                {
+                    NotifiedStatuses.Add(booking.Status);
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public void Reset()
+        {
+            NotifiedStatuses.Clear();
+            FailedReferences.Clear();
+            IsUnavailable = false;
         }
     }
 

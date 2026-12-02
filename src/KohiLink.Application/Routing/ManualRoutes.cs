@@ -204,6 +204,7 @@ public sealed record AssignManualRouteResult(
 
 public sealed class AssignManualRouteHandler(
     IManualRouteStore store,
+    IBookingStatusNotificationService notifications,
     TimeProvider timeProvider)
 {
     public async Task<AssignManualRouteResult> HandleAsync(
@@ -302,6 +303,11 @@ public sealed class AssignManualRouteHandler(
         }
 
         await store.SaveAssignmentAsync(route, history, cancellationToken);
+        foreach (var booking in data.SelectedBookings)
+        {
+            await notifications.NotifyAsync(booking, cancellationToken);
+        }
+
         return new(AssignManualRouteStatus.Assigned, route.Id);
     }
 
@@ -380,6 +386,7 @@ public enum UpdateDriverStopStatus
 
 public sealed class UpdateDriverStopHandler(
     IManualRouteStore store,
+    IBookingStatusNotificationService notifications,
     TimeProvider timeProvider)
 {
     public async Task<UpdateDriverStopStatus> HandleAsync(
@@ -454,6 +461,11 @@ public sealed class UpdateDriverStopHandler(
         }
 
         await store.SaveDriverStopAsync(data, history, cancellationToken);
+        if (history is not null)
+        {
+            await notifications.NotifyAsync(data.Booking, cancellationToken);
+        }
+
         return UpdateDriverStopStatus.Succeeded;
     }
 

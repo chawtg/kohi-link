@@ -5,6 +5,7 @@ using KohiLink.Application.Routing;
 using KohiLink.Infrastructure.Bookings;
 using KohiLink.Infrastructure.Fleet;
 using KohiLink.Infrastructure.Identity;
+using KohiLink.Infrastructure.Notifications;
 using KohiLink.Infrastructure.Routing;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -44,6 +45,13 @@ public static class DependencyInjection
             configuration.GetSection(OpenRouteServiceOptions.SectionName));
         services.Configure<RoutePlannerOptions>(
             configuration.GetSection(RoutePlannerOptions.SectionName));
+        services.Configure<EmailNotificationOptions>(
+            configuration.GetSection(EmailNotificationOptions.SectionName));
+        services.AddHttpClient<ResendEmailClient>(client =>
+        {
+            client.BaseAddress = new Uri("https://api.resend.com/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddHttpClient<IAddressGeocoder, OpenRouteServiceGeocoder>((provider, client) =>
         {
             var options = provider.GetRequiredService<IOptions<OpenRouteServiceOptions>>().Value;
@@ -130,6 +138,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerBookingReader, EfBookingStore>();
         services.AddScoped<ICustomerBookingStore, EfBookingStore>();
         services.AddScoped<ICoordinatorBookingStore, EfBookingStore>();
+        services.AddScoped<IBookingStatusNotificationService, ResendBookingStatusNotificationService>();
         services.AddScoped<IVehicleStore, EfVehicleStore>();
         services.AddScoped<IDriverShiftStore, EfDriverShiftStore>();
         services.AddScoped<IManualRouteStore, EfManualRouteStore>();

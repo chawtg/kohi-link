@@ -21,6 +21,7 @@ public sealed class ManualRouteTests :
         _factory.RouteStore.Reset();
         _factory.SuggestionStore.Reset();
         _factory.RoutePlanner.Reset();
+        _factory.Notifications.Reset();
     }
 
     [Fact]
@@ -50,6 +51,9 @@ public sealed class ManualRouteTests :
         Assert.NotNull(assignedRoute?.RouteId);
         Assert.All(bookings, booking => Assert.Equal(BookingStatus.Assigned, booking.Status));
         Assert.Equal(3, _factory.RouteStore.History.Count);
+        Assert.Equal(
+            [BookingStatus.Assigned, BookingStatus.Assigned, BookingStatus.Assigned],
+            _factory.Notifications.NotifiedStatuses);
 
         using var driverClient = _factory.CreateClient();
         await SignInAsAsync(driverClient, IdentityRoles.Driver);
@@ -108,6 +112,7 @@ public sealed class ManualRouteTests :
         Assert.Equal(BookingStatus.Assigned, booking.Status);
         Assert.Single(_factory.RouteStore.History);
         Assert.Equal("Assigned", approvedRoute!.Stops.Single().Status);
+        Assert.Equal([BookingStatus.Assigned], _factory.Notifications.NotifiedStatuses);
     }
 
     [Fact]
@@ -187,6 +192,9 @@ public sealed class ManualRouteTests :
         Assert.Equal(HttpStatusCode.NoContent, collectResponse.StatusCode);
         Assert.Equal(BookingStatus.Collected, booking.Status);
         Assert.Equal(3, _factory.RouteStore.History.Count);
+        Assert.Equal(
+            [BookingStatus.Assigned, BookingStatus.Collected],
+            _factory.Notifications.NotifiedStatuses);
 
         var changeCollectedStop = await driverClient.PostAsync(
             $"{actionUrl}/start?date={PickupDate:yyyy-MM-dd}",
@@ -242,6 +250,9 @@ public sealed class ManualRouteTests :
         Assert.Equal(HttpStatusCode.OK, detailsResponse.StatusCode);
         Assert.Equal("Customer not available", details!.FailureReason);
         Assert.Null(details.FailureNote);
+        Assert.Equal(
+            [BookingStatus.Assigned, BookingStatus.Failed],
+            _factory.Notifications.NotifiedStatuses);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using KohiLink.Application.Bookings;
 using KohiLink.Application.Routing;
+using KohiLink.Application.UnitTests.Bookings;
 using KohiLink.Domain.Bookings;
 using KohiLink.Domain.Routing;
 
@@ -18,8 +19,12 @@ public sealed class ReviewRoutesHandlerTests
         var unassignedBooking = CreateBooking("KL-REVIEW06", 2m);
         var route = CreateDraftRoute("driver-1", Guid.NewGuid(), [booking]);
         var store = new RecordingManualRouteStore(route, [booking], 5m, 0.01m);
+        var notifications = new RecordingBookingStatusNotificationService();
 
-        var result = await new ApproveRouteHandler(store, new FixedTimeProvider(Now))
+        var result = await new ApproveRouteHandler(
+                store,
+                notifications,
+                new FixedTimeProvider(Now))
             .HandleAsync(new ApproveRouteCommand(route.Id, "coordinator-1"), CancellationToken.None);
 
         Assert.Equal(ApproveRouteStatus.Approved, result.Status);
@@ -31,6 +36,7 @@ public sealed class ReviewRoutesHandlerTests
         Assert.Equal("coordinator-1", history.ChangedById);
         Assert.Equal(Now, history.ChangedAt);
         Assert.Equal(BookingStatus.Scheduled, unassignedBooking.Status);
+        Assert.Same(booking, Assert.Single(notifications.Notifications));
     }
 
     [Fact]
@@ -40,7 +46,10 @@ public sealed class ReviewRoutesHandlerTests
         var route = CreateDraftRoute("driver-1", Guid.NewGuid(), [booking]);
         var store = new RecordingManualRouteStore(route, [booking], 5m, 0.0001m);
 
-        var result = await new ApproveRouteHandler(store, new FixedTimeProvider(Now))
+        var result = await new ApproveRouteHandler(
+                store,
+                new RecordingBookingStatusNotificationService(),
+                new FixedTimeProvider(Now))
             .HandleAsync(new ApproveRouteCommand(route.Id, "coordinator-1"), CancellationToken.None);
 
         Assert.Equal(ApproveRouteStatus.OverCapacity, result.Status);

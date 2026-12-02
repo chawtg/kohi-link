@@ -224,6 +224,7 @@ public enum AcceptCoordinatorBookingStatus
 
 public sealed class AcceptCoordinatorBookingHandler(
     ICoordinatorBookingStore store,
+    IBookingStatusNotificationService notifications,
     TimeProvider timeProvider)
 {
     public async Task<AcceptCoordinatorBookingStatus> HandleAsync(
@@ -256,6 +257,7 @@ public sealed class AcceptCoordinatorBookingHandler(
             timeProvider.GetUtcNow());
 
         await store.SaveStatusChangeAsync(booking, history, cancellationToken);
+        await notifications.NotifyAsync(booking, cancellationToken);
         return AcceptCoordinatorBookingStatus.Accepted;
     }
 }

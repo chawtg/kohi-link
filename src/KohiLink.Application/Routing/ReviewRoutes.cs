@@ -22,6 +22,7 @@ public sealed record ApproveRouteResult(
 
 public sealed class ApproveRouteHandler(
     IManualRouteStore store,
+    IBookingStatusNotificationService notifications,
     TimeProvider timeProvider)
 {
     public async Task<ApproveRouteResult> HandleAsync(
@@ -88,6 +89,11 @@ public sealed class ApproveRouteHandler(
         }).ToArray();
         data.Route.Approve();
         await store.SaveApprovedRouteAsync(data.Route, history, cancellationToken);
+        foreach (var booking in data.Pickups)
+        {
+            await notifications.NotifyAsync(booking, cancellationToken);
+        }
+
         return new(ApproveRouteStatus.Approved);
     }
 

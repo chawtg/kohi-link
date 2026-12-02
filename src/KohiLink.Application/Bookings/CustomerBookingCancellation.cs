@@ -73,6 +73,7 @@ public sealed record CancelCustomerBookingCommand(
 
 public sealed class CancelCustomerBookingHandler(
     ICustomerBookingStore bookingStore,
+    IBookingStatusNotificationService notifications,
     BookingRules rules,
     TimeProvider timeProvider)
 {
@@ -115,6 +116,7 @@ public sealed class CancelCustomerBookingHandler(
             now);
 
         await bookingStore.SaveStatusChangeAsync(booking, history, cancellationToken);
+        await notifications.NotifyAsync(booking, cancellationToken);
         return new(CancelCustomerBookingStatus.Cancelled);
     }
 }
