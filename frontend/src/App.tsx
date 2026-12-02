@@ -3,6 +3,7 @@ import ChangeTemporaryPasswordForm from './ChangeTemporaryPasswordForm'
 import CustomerBookingForm from './CustomerBookingForm'
 import CustomerBookings from './CustomerBookings'
 import CoordinatorBookings from './CoordinatorBookings'
+import CoordinatorDashboard from './CoordinatorDashboard'
 import RouteManagement from './RouteManagement'
 import DriverRoute from './DriverRoute'
 import DriverManagement from './DriverManagement'
@@ -122,6 +123,7 @@ export default function App() {
         )}
         {role === 'Coordinator' && (
           <>
+            <CoordinatorDashboard apiBaseUrl={apiBaseUrl} />
             <CoordinatorBookings apiBaseUrl={apiBaseUrl} />
             <RouteManagement apiBaseUrl={apiBaseUrl} />
             <DriverManagement apiBaseUrl={apiBaseUrl} />
