@@ -13,6 +13,7 @@ public sealed record AssignManualRouteRequest(
     Guid[]? BookingIds);
 
 public sealed record ReorderManualRouteRequest(Guid[]? BookingIds);
+public sealed record FailDriverStopRequest(string? Reason, string? Note);
 
 public static class ManualRouteEndpoints
 {
@@ -207,6 +208,7 @@ public static class ManualRouteEndpoints
         MapDriverStopAction(driverStops, "/start", DriverStopAction.Start, "StartDriverStop");
         MapDriverStopAction(driverStops, "/arrive", DriverStopAction.Arrive, "ArriveAtDriverStop");
         MapDriverStopAction(driverStops, "/collect", DriverStopAction.Collect, "CollectDriverStop");
+        MapDriverStopFailure(driverStops);
 
         return endpoints;
     }
@@ -269,4 +271,76 @@ public static class ManualRouteEndpoints
         })
         .WithName(name);
     }
+
+    private static void MapDriverStopFailure(RouteGroupBuilder endpoints)
+    {
+        endpoints.MapPost("/failed", async (
+            Guid bookingId,
+            DateOnly? date,
+            FailDriverStopRequest request,
+            ClaimsPrincipal user,
+            UpdateDriverStopHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            if (!date.HasValue)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["date"] = ["A route date is required."]
+                });
+            }
+
+            var driverId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(driverId))
+            {
+                return Results.Unauthorized();
+            }
+
+            try
+            {
+                var result = await handler.HandleAsync(
+                    new UpdateDriverStopCommand(
+                        driverId,
+                        date.Value,
+                        bookingId,
+                        DriverStopAction.Fail,
+                        request.Reason,
+                        request.Note),
+                    cancellationToken);
+                return result switch
+                {
+                    UpdateDriverStopStatus.Succeeded => Results.NoContent(),
+                    UpdateDriverStopStatus.NotFound => Results.NotFound(),
+                    UpdateDriverStopStatus.InvalidTransition => Results.Conflict(
+                        new ProblemDetails
+                        {
+                            Status = StatusCodes.Status409Conflict,
+                            Title = "Invalid stop transition",
+                            Detail = "The stop cannot be changed from its current status."
+                        }),
+                    UpdateDriverStopStatus.MissingFailureReason => Results.ValidationProblem(
+                        new Dictionary<string, string[]> { ["reason"] = ["Select a reason"] }),
+                    UpdateDriverStopStatus.InvalidFailureReason => Results.ValidationProblem(
+                        new Dictionary<string, string[]> { ["reason"] = ["Select a valid reason"] }),
+                    UpdateDriverStopStatus.InvalidFailureNote => Results.ValidationProblem(
+                        new Dictionary<string, string[]>
+                        {
+                            ["note"] = ["Enter a note between 1 and 200 characters"]
+                        }),
+                    _ => throw new InvalidOperationException("Unknown driver stop update result.")
+                };
+            }
+            catch (ManualRouteConcurrencyException exception)
+            {
+                return Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Stop was changed",
+                    Detail = exception.Message
+                });
+            }
+        })
+        .WithName("FailDriverStop");
+    }
+
 }

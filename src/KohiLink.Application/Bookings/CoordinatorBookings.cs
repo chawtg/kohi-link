@@ -32,7 +32,8 @@ public sealed record CoordinatorBookingListItem(
     string Suburb,
     DateOnly PickupDate,
     string Slot,
-    string Status);
+    string Status,
+    string? FailureReason);
 
 public sealed record CoordinatorBookingItem(
     string SizePreset,
@@ -48,6 +49,8 @@ public sealed record CoordinatorBookingDetails(
     string Slot,
     string ContactNumber,
     string Status,
+    string? FailureReason,
+    string? FailureNote,
     IReadOnlyList<CoordinatorBookingItem> Items);
 
 public sealed record ListCoordinatorBookingsQuery(
@@ -78,6 +81,46 @@ public static class BookingStatusNames
         var normalized = value.Trim().Replace(" ", string.Empty, StringComparison.Ordinal);
         return Enum.TryParse(normalized, ignoreCase: true, out status)
             && Enum.IsDefined(status);
+    }
+}
+
+public static class PickupFailureReasonNames
+{
+    public static string Format(PickupFailureReason reason) =>
+        reason switch
+        {
+            PickupFailureReason.CustomerNotAvailable => "Customer not available",
+            PickupFailureReason.ItemsNotReady => "Items not ready",
+            PickupFailureReason.WrongOrInaccessibleAddress => "Wrong or inaccessible address",
+            PickupFailureReason.AccessProblem => "Access problem",
+            PickupFailureReason.Other => "Other",
+            _ => throw new ArgumentOutOfRangeException(nameof(reason))
+        };
+
+    public static bool TryParse(string? value, out PickupFailureReason reason)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            var normalized = value.Trim();
+            if (Enum.TryParse(normalized, ignoreCase: true, out reason)
+                && Enum.IsDefined(reason)
+                && string.Equals(reason.ToString(), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            foreach (var candidate in Enum.GetValues<PickupFailureReason>())
+            {
+                if (string.Equals(Format(candidate), normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = candidate;
+                    return true;
+                }
+            }
+        }
+
+        reason = default;
+        return false;
     }
 }
 
@@ -113,7 +156,10 @@ public sealed class ListCoordinatorBookingsHandler(ICoordinatorBookingStore stor
                 booking.Suburb,
                 booking.PickupDate,
                 booking.Slot,
-                BookingStatusNames.Format(booking.Status)))
+                BookingStatusNames.Format(booking.Status),
+                booking.FailureReason is { } reason
+                    ? PickupFailureReasonNames.Format(reason)
+                    : null))
             .ToArray());
     }
 }
@@ -137,6 +183,10 @@ public sealed class GetCoordinatorBookingHandler(ICoordinatorBookingStore store)
                 booking.Slot,
                 booking.ContactNumber,
                 BookingStatusNames.Format(booking.Status),
+                booking.FailureReason is { } reason
+                    ? PickupFailureReasonNames.Format(reason)
+                    : null,
+                booking.FailureNote,
                 booking.Items
                     .Select(item => new CoordinatorBookingItem(item.SizePreset, item.WeightKg))
                     .ToArray());

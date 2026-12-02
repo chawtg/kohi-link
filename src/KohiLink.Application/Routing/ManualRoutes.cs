@@ -1,4 +1,5 @@
 using System.Globalization;
+using KohiLink.Application.Bookings;
 using KohiLink.Domain.Bookings;
 using KohiLink.Domain.Fleet;
 using KohiLink.Domain.Routing;
@@ -34,6 +35,8 @@ public sealed record ManualRouteStop(
     double Latitude,
     double Longitude,
     DateTimeOffset? ArrivedAt,
+    string? FailureReason,
+    string? FailureNote,
     IReadOnlyList<ManualRouteItem> Items);
 
 public sealed record ManualRouteItem(string SizePreset, decimal WeightKg);
@@ -324,20 +327,26 @@ public enum DriverStopAction
 {
     Start,
     Arrive,
-    Collect
+    Collect,
+    Fail
 }
 
 public sealed record UpdateDriverStopCommand(
     string DriverId,
     DateOnly PickupDate,
     Guid BookingId,
-    DriverStopAction Action);
+    DriverStopAction Action,
+    string? FailureReason = null,
+    string? FailureNote = null);
 
 public enum UpdateDriverStopStatus
 {
     Succeeded,
     NotFound,
-    InvalidTransition
+    InvalidTransition,
+    MissingFailureReason,
+    InvalidFailureReason,
+    InvalidFailureNote
 }
 
 public sealed class UpdateDriverStopHandler(
@@ -385,7 +394,31 @@ public sealed class UpdateDriverStopHandler(
                 break;
             case DriverStopAction.Collect when data.Booking.Status == BookingStatus.Collected:
                 return UpdateDriverStopStatus.Succeeded;
-            case DriverStopAction.Start or DriverStopAction.Arrive or DriverStopAction.Collect:
+            case DriverStopAction.Fail when data.Booking.Status == BookingStatus.EnRoute:
+                if (string.IsNullOrWhiteSpace(command.FailureReason))
+                {
+                    return UpdateDriverStopStatus.MissingFailureReason;
+                }
+
+                if (!PickupFailureReasonNames.TryParse(command.FailureReason, out var failureReason))
+                {
+                    return UpdateDriverStopStatus.InvalidFailureReason;
+                }
+
+                if (command.FailureNote?.Length > 200
+                    || (failureReason == PickupFailureReason.Other
+                        && string.IsNullOrWhiteSpace(command.FailureNote)))
+                {
+                    return UpdateDriverStopStatus.InvalidFailureNote;
+                }
+
+                data.Booking.MarkFailed(failureReason, command.FailureNote);
+                history = CreateHistory(data.Booking, BookingStatus.EnRoute, command.DriverId, now);
+                break;
+            case DriverStopAction.Fail when data.Booking.Status == BookingStatus.Failed:
+                return UpdateDriverStopStatus.Succeeded;
+            case DriverStopAction.Start or DriverStopAction.Arrive
+                or DriverStopAction.Collect or DriverStopAction.Fail:
                 return UpdateDriverStopStatus.InvalidTransition;
             default:
                 throw new InvalidOperationException("Unknown driver stop action.");

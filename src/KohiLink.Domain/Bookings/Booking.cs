@@ -16,6 +16,8 @@ public sealed class Booking
     public string Slot { get; private set; }
     public string ContactNumber { get; private set; }
     public BookingStatus Status { get; private set; }
+    public PickupFailureReason? FailureReason { get; private set; }
+    public string? FailureNote { get; private set; }
     public long RowVersion { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public IReadOnlyCollection<BookingItem> Items => _items;
@@ -70,7 +72,40 @@ public sealed class Booking
                 $"A booking cannot transition from {Status} to {newStatus}.");
         }
 
+        if (newStatus == BookingStatus.Failed && FailureReason is null)
+        {
+            throw new InvalidOperationException("A failure reason is required to fail a booking.");
+        }
+
         Status = newStatus;
         RowVersion = checked(RowVersion + 1);
+    }
+
+    public void MarkFailed(PickupFailureReason reason, string? note)
+    {
+        if (Status != BookingStatus.EnRoute)
+        {
+            throw new InvalidOperationException("Only an en-route booking can be marked failed.");
+        }
+
+        if (!Enum.IsDefined(reason))
+        {
+            throw new ArgumentOutOfRangeException(nameof(reason));
+        }
+
+        if (note?.Length > 200)
+        {
+            throw new ArgumentException("A failure note cannot exceed 200 characters.", nameof(note));
+        }
+
+        var trimmedNote = note?.Trim();
+        if (reason == PickupFailureReason.Other && string.IsNullOrEmpty(trimmedNote))
+        {
+            throw new ArgumentException("A note is required for the Other failure reason.", nameof(note));
+        }
+
+        FailureReason = reason;
+        FailureNote = reason == PickupFailureReason.Other ? trimmedNote : null;
+        ChangeStatus(BookingStatus.Failed);
     }
 }

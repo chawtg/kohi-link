@@ -18,6 +18,8 @@ type Route = {
     slot: string
     status: string
     arrivedAt: string | null
+    failureReason: string | null
+    failureNote: string | null
     latitude?: number | null
     longitude?: number | null
     items: Array<{ sizePreset: string; weightKg: number }>
@@ -25,6 +27,36 @@ type Route = {
 }
 
 type DriverStopAction = 'start' | 'arrive' | 'collect'
+type FailureReason =
+  | 'CustomerNotAvailable'
+  | 'ItemsNotReady'
+  | 'WrongOrInaccessibleAddress'
+  | 'AccessProblem'
+  | 'Other'
+
+const failureReasons: Array<{ value: FailureReason; label: string }> = [
+  { value: 'CustomerNotAvailable', label: 'Customer not available' },
+  { value: 'ItemsNotReady', label: 'Items not ready' },
+  { value: 'WrongOrInaccessibleAddress', label: 'Wrong or inaccessible address' },
+  { value: 'AccessProblem', label: 'Access problem' },
+  { value: 'Other', label: 'Other' },
+]
+
+async function readActionError(response: Response): Promise<string> {
+  try {
+    const body = await response.json() as {
+      detail?: string
+      title?: string
+      errors?: Record<string, string[]>
+    }
+    return body.detail
+      ?? body.title
+      ?? Object.values(body.errors ?? {}).flat()[0]
+      ?? 'Could not update this stop. Refresh the route and try again.'
+  } catch {
+    return 'Could not update this stop. Refresh the route and try again.'
+  }
+}
 
 async function loadRoute(apiBaseUrl: string, pickupDate: string): Promise<Route | null> {
   const response = await fetch(
@@ -56,6 +88,9 @@ export default function DriverRoute({ apiBaseUrl }: DriverRouteProps) {
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
   const [updatingStop, setUpdatingStop] = useState<string | null>(null)
+  const [failingStopId, setFailingStopId] = useState<string | null>(null)
+  const [failureReason, setFailureReason] = useState<FailureReason | ''>('')
+  const [failureNote, setFailureNote] = useState('')
   const pickupDate = getAucklandDate()
 
   useEffect(() => {
@@ -82,19 +117,32 @@ export default function DriverRoute({ apiBaseUrl }: DriverRouteProps) {
 
   async function updateStop(
     stop: Route['stops'][number],
-    action: DriverStopAction,
+    action: DriverStopAction | 'failed',
+    failure?: { reason: FailureReason | ''; note: string },
   ) {
     setUpdatingStop(stop.bookingId)
     setActionError('')
     try {
       const response = await fetch(
         `${apiBaseUrl}/api/driver/route/stops/${stop.bookingId}/${action}?date=${pickupDate}`,
-        { method: 'POST', credentials: 'include' },
+        {
+          method: 'POST',
+          credentials: 'include',
+          ...(failure
+            ? {
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason: failure.reason, note: failure.note }),
+              }
+            : {}),
+        },
       )
       if (!response.ok) {
-        throw new Error('Could not update this stop. Refresh the route and try again.')
+        throw new Error(await readActionError(response))
       }
       setRoute(await loadRoute(apiBaseUrl, pickupDate))
+      setFailingStopId(null)
+      setFailureReason('')
+      setFailureNote('')
     } catch (actionFailure: unknown) {
       setActionError(actionFailure instanceof Error
         ? actionFailure.message
@@ -179,6 +227,85 @@ export default function DriverRoute({ apiBaseUrl }: DriverRouteProps) {
                       >
                         Collected
                       </button>
+                      {failingStopId === stop.bookingId
+                        ? (
+                          <form
+                            aria-label={`Mark ${stop.reference} as failed`}
+                            onSubmit={(event) => {
+                              event.preventDefault()
+                              void updateStop(stop, 'failed', {
+                                reason: failureReason,
+                                note: failureNote,
+                              })
+                            }}
+                          >
+                            <label>
+                              Failure reason
+                              <select
+                                aria-label="Failure reason"
+                                value={failureReason}
+                                disabled={updatingStop !== null}
+                                onChange={(event) => {
+                                  const value = event.target.value as FailureReason | ''
+                                  setFailureReason(value)
+                                  if (value !== 'Other') setFailureNote('')
+                                }}
+                              >
+                                <option value="">Select a reason</option>
+                                {failureReasons.map((reason) => (
+                                  <option key={reason.value} value={reason.value}>
+                                    {reason.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {failureReason === 'Other' && (
+                              <label>
+                                Note
+                                <textarea
+                                  aria-label="Failure note"
+                                  maxLength={200}
+                                  value={failureNote}
+                                  disabled={updatingStop !== null}
+                                  onChange={(event) => setFailureNote(event.target.value)}
+                                />
+                              </label>
+                            )}
+                            <button type="submit" disabled={updatingStop !== null}>
+                              Save failure
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updatingStop !== null}
+                              onClick={() => {
+                                setFailingStopId(null)
+                                setActionError('')
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        )
+                        : (
+                          <button
+                            type="button"
+                            disabled={updatingStop !== null}
+                            onClick={() => {
+                              setFailingStopId(stop.bookingId)
+                              setFailureReason('')
+                              setFailureNote('')
+                              setActionError('')
+                            }}
+                          >
+                            Mark failed
+                          </button>
+                        )}
+                    </>
+                  )}
+                  {stop.status === 'Failed' && stop.failureReason && (
+                    <>
+                      <p>Failure reason: {stop.failureReason}</p>
+                      {stop.failureNote && <p>Failure note: {stop.failureNote}</p>}
                     </>
                   )}
                   <ul aria-label={`Items for ${stop.reference}`}>

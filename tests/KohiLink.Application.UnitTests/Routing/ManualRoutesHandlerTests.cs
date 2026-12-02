@@ -353,9 +353,13 @@ public sealed class ManualRoutesHandlerTests
             booking.ChangeStatus(BookingStatus.EnRoute);
         }
 
-        if (status is BookingStatus.Collected or BookingStatus.Failed)
+        if (status == BookingStatus.Collected)
         {
             booking.ChangeStatus(status);
+        }
+        else if (status == BookingStatus.Failed)
+        {
+            booking.MarkFailed(PickupFailureReason.CustomerNotAvailable, null);
         }
 
         var store = CreateStore([booking]);
