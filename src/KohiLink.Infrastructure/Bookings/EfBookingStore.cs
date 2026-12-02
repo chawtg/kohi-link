@@ -58,6 +58,42 @@ public sealed class EfBookingStore :
             .Include(booking => booking.Items)
             .SingleOrDefaultAsync(booking => booking.Id == bookingId, cancellationToken);
 
+    public async Task<IReadOnlyList<CoordinatorBookingStatusHistoryEntry>?> GetStatusHistoryAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken)
+    {
+        if (!await _dbContext.Bookings.AnyAsync(
+                booking => booking.Id == bookingId,
+                cancellationToken))
+        {
+            return null;
+        }
+
+        var history = await (
+            from entry in _dbContext.BookingStatusHistory.AsNoTracking()
+            join user in _dbContext.Users.AsNoTracking()
+                on entry.ChangedById equals user.Id
+            where entry.BookingId == bookingId
+            orderby entry.ChangedAt
+            select new
+            {
+                entry.Id,
+                entry.FromStatus,
+                entry.ToStatus,
+                user.FullName,
+                entry.ChangedAt,
+                entry.Note
+            }).ToArrayAsync(cancellationToken);
+
+        return history.Select(entry => new CoordinatorBookingStatusHistoryEntry(
+            entry.Id,
+            BookingStatusNames.Format(entry.FromStatus),
+            BookingStatusNames.Format(entry.ToStatus),
+            entry.FullName,
+            entry.ChangedAt,
+            entry.Note)).ToArray();
+    }
+
     public Task<Booking?> FindForCustomerByReferenceAsync(
         string customerId,
         string reference,

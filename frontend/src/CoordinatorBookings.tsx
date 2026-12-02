@@ -21,6 +21,15 @@ type BookingDetails = BookingListItem & {
   }>
 }
 
+type BookingStatusHistoryEntry = {
+  id: string
+  fromStatus: string
+  toStatus: string
+  changedBy: string
+  changedAt: string
+  note: string | null
+}
+
 type Filters = {
   status: string
   pickupDate: string
@@ -61,16 +70,28 @@ function displayDate(date: string): string {
   }).format(new Date(year, month - 1, day))
 }
 
+function displayDateTime(dateTime: string): string {
+  return new Intl.DateTimeFormat('en-NZ', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Pacific/Auckland',
+  }).format(new Date(dateTime))
+}
+
 export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsProps) {
   const [draftFilters, setDraftFilters] = useState<Filters>(emptyFilters)
   const [filters, setFilters] = useState<Filters>(emptyFilters)
   const [bookings, setBookings] = useState<BookingListItem[]>([])
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null)
   const [details, setDetails] = useState<BookingDetails | null>(null)
+  const [statusHistory, setStatusHistory] = useState<BookingStatusHistoryEntry[] | null>(null)
+  const [statusHistoryOpen, setStatusHistoryOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [detailsLoading, setDetailsLoading] = useState(false)
+  const [statusHistoryLoading, setStatusHistoryLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [detailsError, setDetailsError] = useState('')
+  const [statusHistoryError, setStatusHistoryError] = useState('')
   const [acceptanceError, setAcceptanceError] = useState('')
   const [message, setMessage] = useState('')
   const [acceptingId, setAcceptingId] = useState<string | null>(null)
@@ -144,6 +165,40 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
     }
   }, [apiBaseUrl, selectedBookingId])
 
+  useEffect(() => {
+    if (!selectedBookingId || !statusHistoryOpen) {
+      return
+    }
+
+    let active = true
+    fetch(`${apiBaseUrl}/api/coordinator/bookings/${selectedBookingId}/history`, {
+      credentials: 'include',
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(await readProblem(response, 'Could not load pickup status history.'))
+        }
+        return await response.json() as BookingStatusHistoryEntry[]
+      })
+      .then((history) => {
+        if (active) setStatusHistory(history)
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setStatusHistoryError(error instanceof Error
+            ? error.message
+            : 'Could not load pickup status history. Please try again.')
+        }
+      })
+      .finally(() => {
+        if (active) setStatusHistoryLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [apiBaseUrl, selectedBookingId, statusHistoryOpen])
+
   function updateDraftFilter(field: keyof Filters, value: string) {
     setDraftFilters((current) => ({ ...current, [field]: value }))
   }
@@ -170,6 +225,10 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
     setDetails(null)
     setDetailsLoading(true)
     setDetailsError('')
+    setStatusHistory(null)
+    setStatusHistoryOpen(false)
+    setStatusHistoryLoading(false)
+    setStatusHistoryError('')
     setSelectedBookingId(bookingId)
   }
 
@@ -177,7 +236,23 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
     setDetails(null)
     setDetailsLoading(false)
     setDetailsError('')
+    setStatusHistory(null)
+    setStatusHistoryOpen(false)
+    setStatusHistoryLoading(false)
+    setStatusHistoryError('')
     setSelectedBookingId(null)
+  }
+
+  function toggleStatusHistory() {
+    if (statusHistoryOpen) {
+      setStatusHistoryOpen(false)
+      return
+    }
+
+    setStatusHistory(null)
+    setStatusHistoryLoading(true)
+    setStatusHistoryError('')
+    setStatusHistoryOpen(true)
   }
 
   async function acceptBooking(bookingId: string) {
@@ -307,6 +382,42 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
                   </li>
                 ))}
               </ul>
+              <button
+                type="button"
+                aria-expanded={statusHistoryOpen}
+                aria-controls={`status-history-${details.id}`}
+                onClick={toggleStatusHistory}
+              >
+                {statusHistoryOpen ? 'Hide status history' : 'View status history'}
+              </button>
+              {statusHistoryOpen && (
+                <section id={`status-history-${details.id}`} aria-labelledby="status-history-heading">
+                  <h4 id="status-history-heading">Status history</h4>
+                  {statusHistoryLoading && <p>Loading status history…</p>}
+                  {statusHistoryError && (
+                    <p className="form-error" role="alert">{statusHistoryError}</p>
+                  )}
+                  {!statusHistoryLoading && !statusHistoryError && statusHistory?.length === 0 && (
+                    <p>No status changes recorded.</p>
+                  )}
+                  {!statusHistoryLoading && !statusHistoryError && statusHistory && statusHistory.length > 0 && (
+                    <ol aria-label="Status history">
+                      {statusHistory.map((entry) => (
+                        <li key={entry.id}>
+                          <p><strong>{entry.fromStatus} → {entry.toStatus}</strong></p>
+                          <p>
+                            {entry.changedBy} ·{' '}
+                            <time dateTime={entry.changedAt}>
+                              {displayDateTime(entry.changedAt)}
+                            </time>
+                          </p>
+                          {entry.note && <p>{entry.note}</p>}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              )}
               {['Requested', 'Rescheduled'].includes(details.status) && (
                 <button
                   disabled={acceptingId === details.id}

@@ -85,6 +85,71 @@ describe('CoordinatorBookings', () => {
     )
   })
 
+  it('shows immutable status history in chronological order with each actor and timestamp', async () => {
+    const history = [
+      {
+        id: 'history-1',
+        fromStatus: 'Requested',
+        toStatus: 'Scheduled',
+        changedBy: 'Coordinator One',
+        changedAt: '2026-12-01T21:00:00Z',
+        note: null,
+      },
+      {
+        id: 'history-2',
+        fromStatus: 'Scheduled',
+        toStatus: 'Assigned',
+        changedBy: 'Coordinator One',
+        changedAt: '2026-12-01T21:01:00Z',
+        note: null,
+      },
+      {
+        id: 'history-3',
+        fromStatus: 'Assigned',
+        toStatus: 'En route',
+        changedBy: 'Driver One',
+        changedAt: '2026-12-01T21:02:00Z',
+        note: null,
+      },
+      {
+        id: 'history-4',
+        fromStatus: 'En route',
+        toStatus: 'Collected',
+        changedBy: 'Driver One',
+        changedAt: '2026-12-01T21:03:00Z',
+        note: null,
+      },
+    ]
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockResolvedValueOnce(Response.json([booking]))
+    fetchMock.mockResolvedValueOnce(Response.json(details))
+    fetchMock.mockResolvedValueOnce(Response.json(history))
+    render(<CoordinatorBookings apiBaseUrl="" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details' }))
+    await screen.findByText('12 Queen Street, Auckland')
+    fireEvent.click(screen.getByRole('button', { name: 'View status history' }))
+
+    const statusHistory = await screen.findByRole('list', { name: 'Status history' })
+    expect(Array.from(statusHistory.querySelectorAll('li')).map(
+      (entry) => entry.querySelector('strong')?.textContent,
+    )).toEqual([
+      'Requested → Scheduled',
+      'Scheduled → Assigned',
+      'Assigned → En route',
+      'En route → Collected',
+    ])
+    expect(statusHistory).toHaveTextContent('Coordinator One')
+    expect(statusHistory).toHaveTextContent('Driver One')
+    expect(statusHistory).toHaveTextContent('2 Dec 2026')
+    expect(statusHistory).toHaveTextContent('10:00 am')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/coordinator/bookings/booking-1/history',
+      { credentials: 'include' },
+    )
+    expect(screen.queryByRole('button', { name: /edit|delete/i })).not.toBeInTheDocument()
+  })
+
   it('shows a failed pickup reason in the list and details', async () => {
     const failedBooking = {
       ...booking,
