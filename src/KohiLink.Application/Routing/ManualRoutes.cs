@@ -31,6 +31,8 @@ public sealed record ManualRouteStop(
     string Slot,
     string Status,
     int SequenceNumber,
+    double Latitude,
+    double Longitude,
     IReadOnlyList<ManualRouteItem> Items);
 
 public sealed record ManualRouteItem(string SizePreset, decimal WeightKg);
