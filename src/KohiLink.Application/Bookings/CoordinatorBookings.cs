@@ -12,6 +12,10 @@ public interface ICoordinatorBookingStore
 
     Task<Booking?> FindByIdAsync(Guid bookingId, CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<CoordinatorBookingStatusHistoryEntry>?> GetStatusHistoryAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken);
+
     Task SaveStatusChangeAsync(
         Booking booking,
         BookingStatusHistory history,
@@ -52,6 +56,14 @@ public sealed record CoordinatorBookingDetails(
     string? FailureReason,
     string? FailureNote,
     IReadOnlyList<CoordinatorBookingItem> Items);
+
+public sealed record CoordinatorBookingStatusHistoryEntry(
+    Guid Id,
+    string FromStatus,
+    string ToStatus,
+    string ChangedBy,
+    DateTimeOffset ChangedAt,
+    string? Note);
 
 public sealed record ListCoordinatorBookingsQuery(
     string? Status,
@@ -191,6 +203,14 @@ public sealed class GetCoordinatorBookingHandler(ICoordinatorBookingStore store)
                     .Select(item => new CoordinatorBookingItem(item.SizePreset, item.WeightKg))
                     .ToArray());
     }
+}
+
+public sealed class GetCoordinatorBookingStatusHistoryHandler(ICoordinatorBookingStore store)
+{
+    public Task<IReadOnlyList<CoordinatorBookingStatusHistoryEntry>?> HandleAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken) =>
+        store.GetStatusHistoryAsync(bookingId, cancellationToken);
 }
 
 public sealed record AcceptCoordinatorBookingCommand(Guid BookingId, string CoordinatorId);

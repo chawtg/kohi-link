@@ -81,6 +81,88 @@ public sealed class CoordinatorBookingTests :
         });
     }
 
+    [Fact]
+    public async Task GetBookingHistory_Coordinator_ReturnsChronologicalEntriesAndCannotBeChanged()
+    {
+        var booking = CreateBooking(
+            BookingStatus.Requested,
+            new DateOnly(2026, 12, 15),
+            "Mount Eden",
+            "KL-HISTORY01");
+        _factory.Store.ResetCoordinatorBookings(booking);
+        var start = new DateTimeOffset(2026, 12, 1, 21, 0, 0, TimeSpan.Zero);
+        _factory.Store.History.AddRange(
+        [
+            new BookingStatusHistory(
+                booking.Id,
+                BookingStatus.Requested,
+                BookingStatus.Scheduled,
+                "coordinator-test-id",
+                start),
+            new BookingStatusHistory(
+                booking.Id,
+                BookingStatus.Scheduled,
+                BookingStatus.Assigned,
+                "coordinator-test-id",
+                start.AddMinutes(1)),
+            new BookingStatusHistory(
+                booking.Id,
+                BookingStatus.Assigned,
+                BookingStatus.EnRoute,
+                "driver-test-id",
+                start.AddMinutes(2)),
+            new BookingStatusHistory(
+                booking.Id,
+                BookingStatus.EnRoute,
+                BookingStatus.Collected,
+                "driver-test-id",
+                start.AddMinutes(3))
+        ]);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.GetAsync(
+            $"/api/coordinator/bookings/{booking.Id}/history");
+        var history = await response.Content
+            .ReadFromJsonAsync<List<CoordinatorBookingStatusHistoryEntry>>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Collection(
+            history!,
+            entry =>
+            {
+                Assert.Equal("Requested", entry.FromStatus);
+                Assert.Equal("Scheduled", entry.ToStatus);
+                Assert.Equal("Test Coordinator", entry.ChangedBy);
+                Assert.Equal(start, entry.ChangedAt);
+            },
+            entry =>
+            {
+                Assert.Equal("Scheduled", entry.FromStatus);
+                Assert.Equal("Assigned", entry.ToStatus);
+                Assert.Equal("Test Coordinator", entry.ChangedBy);
+                Assert.Equal(start.AddMinutes(1), entry.ChangedAt);
+            },
+            entry =>
+            {
+                Assert.Equal("Assigned", entry.FromStatus);
+                Assert.Equal("En route", entry.ToStatus);
+                Assert.Equal("Test Driver", entry.ChangedBy);
+                Assert.Equal(start.AddMinutes(2), entry.ChangedAt);
+            },
+            entry =>
+            {
+                Assert.Equal("En route", entry.FromStatus);
+                Assert.Equal("Collected", entry.ToStatus);
+                Assert.Equal("Test Driver", entry.ChangedBy);
+                Assert.Equal(start.AddMinutes(3), entry.ChangedAt);
+            });
+
+        var deleteResponse = await client.DeleteAsync(
+            $"/api/coordinator/bookings/{booking.Id}/history");
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, deleteResponse.StatusCode);
+    }
+
     [Theory]
     [InlineData(BookingStatus.Requested)]
     [InlineData(BookingStatus.Rescheduled)]
@@ -130,6 +212,14 @@ public sealed class CoordinatorBookingTests :
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(BookingStatus.Assigned, booking.Status);
         Assert.Empty(_factory.Store.History);
+
+        var historyResponse = await client.GetAsync(
+            $"/api/coordinator/bookings/{booking.Id}/history");
+        var history = await historyResponse.Content
+            .ReadFromJsonAsync<List<CoordinatorBookingStatusHistoryEntry>>();
+
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        Assert.Empty(history!);
     }
 
     [Fact]
@@ -160,8 +250,11 @@ public sealed class CoordinatorBookingTests :
         await SignInAsAsync(client, IdentityRoles.Customer);
 
         var response = await client.GetAsync("/api/coordinator/bookings");
+        var historyResponse = await client.GetAsync(
+            $"/api/coordinator/bookings/{Guid.NewGuid()}/history");
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, historyResponse.StatusCode);
     }
 
     private static Booking CreateBooking(

@@ -40,6 +40,16 @@ public static class CoordinatorBookingEndpoints
         })
         .WithName("GetCoordinatorBooking");
 
+        bookings.MapGet("/{bookingId:guid}/history", async (
+            Guid bookingId,
+            GetCoordinatorBookingStatusHistoryHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            var history = await handler.HandleAsync(bookingId, cancellationToken);
+            return history is null ? Results.NotFound() : Results.Ok(history);
+        })
+        .WithName("GetCoordinatorBookingStatusHistory");
+
         bookings.MapPost("/{bookingId:guid}/accept", async (
             Guid bookingId,
             ClaimsPrincipal user,

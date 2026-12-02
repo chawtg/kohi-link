@@ -28,6 +28,7 @@ builder.Services.AddScoped<UpdateDriverStopHandler>();
 builder.Services.AddScoped<AssignManualRouteHandler>();
 builder.Services.AddScoped<ReorderManualRouteHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
+builder.Services.AddScoped<GetCoordinatorBookingStatusHistoryHandler>();
 builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
 builder.Services.AddScoped<ListCustomerBookingsHandler>();
 var bookingRules = builder.Configuration.GetSection("BusinessRules").Get<BookingRules>()

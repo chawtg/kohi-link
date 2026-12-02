@@ -228,14 +228,24 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         Assert.Equal(BookingStatus.Cancelled, history.ToStatus);
         Assert.Equal("customer-test-id", history.ChangedById);
 
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        var historyResponse = await coordinatorClient.GetAsync(
+            $"/api/coordinator/bookings/{booking.Id}/history");
+        var visibleHistory = await historyResponse.Content
+            .ReadFromJsonAsync<List<CoordinatorBookingStatusHistoryEntry>>();
+
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        var visibleCancellation = Assert.Single(visibleHistory!);
+        Assert.Equal("Test Customer", visibleCancellation.ChangedBy);
+        Assert.Equal("Cancelled", visibleCancellation.ToStatus);
+
         var retryResponse = await customerClient.PostAsync(
             $"/api/bookings/{booking.Reference}/cancel",
             null);
         Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
         Assert.Single(_factory.Store.History);
 
-        using var coordinatorClient = _factory.CreateClient();
-        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
         var listResponse = await coordinatorClient.GetAsync(
             "/api/coordinator/bookings?status=Cancelled");
         var bookings = await listResponse.Content
@@ -540,6 +550,36 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
 
         public Task<Booking?> FindByIdAsync(Guid bookingId, CancellationToken cancellationToken) =>
             Task.FromResult(_coordinatorBookings.SingleOrDefault(booking => booking.Id == bookingId));
+
+        public Task<IReadOnlyList<CoordinatorBookingStatusHistoryEntry>?> GetStatusHistoryAsync(
+            Guid bookingId,
+            CancellationToken cancellationToken)
+        {
+            if (!_coordinatorBookings.Any(booking => booking.Id == bookingId))
+            {
+                return Task.FromResult<IReadOnlyList<CoordinatorBookingStatusHistoryEntry>?>(null);
+            }
+
+            var history = History
+                .Where(entry => entry.BookingId == bookingId)
+                .OrderBy(entry => entry.ChangedAt)
+                .Select(entry => new CoordinatorBookingStatusHistoryEntry(
+                    entry.Id,
+                    BookingStatusNames.Format(entry.FromStatus),
+                    BookingStatusNames.Format(entry.ToStatus),
+                    entry.ChangedById switch
+                    {
+                        "customer-test-id" => "Test Customer",
+                        "coordinator-test-id" => "Test Coordinator",
+                        "driver-test-id" => "Test Driver",
+                        _ => entry.ChangedById
+                    },
+                    entry.ChangedAt,
+                    entry.Note))
+                .ToArray();
+
+            return Task.FromResult<IReadOnlyList<CoordinatorBookingStatusHistoryEntry>?>(history);
+        }
 
         public Task<Booking?> FindForCustomerByReferenceAsync(
             string customerId,
