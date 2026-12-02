@@ -171,6 +171,45 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                     b.ToTable("booking_status_history", (string)null);
                 });
 
+            modelBuilder.Entity("KohiLink.Domain.Fleet.DriverShift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DriverId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<DateOnly>("ShiftDate")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DriverId", "ShiftDate")
+                        .IsUnique()
+                        .HasDatabaseName("IX_driver_shifts_DriverId_ShiftDate");
+
+                    b.HasIndex("VehicleId", "ShiftDate")
+                        .IsUnique()
+                        .HasDatabaseName("IX_driver_shifts_VehicleId_ShiftDate");
+
+                    b.ToTable("driver_shifts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_driver_shifts_EndAfterStart", "\"EndTime\" > \"StartTime\"");
+                        });
+                });
+
             modelBuilder.Entity("KohiLink.Domain.Fleet.Vehicle", b =>
                 {
                     b.Property<Guid>("Id")
@@ -446,6 +485,21 @@ namespace KohiLink.Infrastructure.Identity.Migrations
                     b.HasOne("KohiLink.Infrastructure.Identity.KohiLinkIdentityUser", null)
                         .WithMany()
                         .HasForeignKey("ChangedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KohiLink.Domain.Fleet.DriverShift", b =>
+                {
+                    b.HasOne("KohiLink.Infrastructure.Identity.KohiLinkIdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KohiLink.Domain.Fleet.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

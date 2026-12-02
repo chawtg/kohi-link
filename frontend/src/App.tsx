@@ -5,6 +5,7 @@ import CustomerBookings from './CustomerBookings'
 import CoordinatorBookings from './CoordinatorBookings'
 import DriverManagement from './DriverManagement'
 import VehicleManagement from './VehicleManagement'
+import DriverShiftManagement from './DriverShiftManagement'
 import RegistrationForm from './RegistrationForm'
 import SignInForm from './SignInForm'
 
@@ -122,6 +123,7 @@ export default function App() {
             <CoordinatorBookings apiBaseUrl={apiBaseUrl} />
             <DriverManagement apiBaseUrl={apiBaseUrl} />
             <VehicleManagement apiBaseUrl={apiBaseUrl} />
+            <DriverShiftManagement apiBaseUrl={apiBaseUrl} />
           </>
         )}
         <button disabled={signingOut} type="button" onClick={signOut}>

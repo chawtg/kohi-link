@@ -8,9 +8,16 @@ public sealed class BookingRules
     public int MaxItemsPerBooking { get; set; }
     public decimal MinItemWeightKg { get; set; }
     public decimal MaxItemWeightKg { get; set; }
+    public CollectionHoursRule CollectionHours { get; set; } = new();
     public ServiceAreaRules ServiceArea { get; set; } = new();
     public List<BookingSlotRule> Slots { get; set; } = [];
     public List<BookingSizePreset> SizePresets { get; set; } = [];
+}
+
+public sealed class CollectionHoursRule
+{
+    public string Start { get; set; } = "09:00";
+    public string End { get; set; } = "17:00";
 }
 
 public sealed class ServiceAreaRules

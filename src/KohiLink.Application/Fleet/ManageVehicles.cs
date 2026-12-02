@@ -38,6 +38,8 @@ public interface IVehicleStore
 
     Task<IReadOnlyList<VehicleSummary>> ListAsync(
         bool availableOnly,
+        DateOnly? date,
+        string? exceptDriverId,
         CancellationToken cancellationToken);
 }
 
@@ -161,6 +163,8 @@ public sealed class ListVehiclesHandler(IVehicleStore vehicleStore)
 {
     public Task<IReadOnlyList<VehicleSummary>> HandleAsync(
         bool availableOnly,
+        DateOnly? date,
+        string? exceptDriverId,
         CancellationToken cancellationToken) =>
-        vehicleStore.ListAsync(availableOnly, cancellationToken);
+        vehicleStore.ListAsync(availableOnly, date, exceptDriverId, cancellationToken);
 }

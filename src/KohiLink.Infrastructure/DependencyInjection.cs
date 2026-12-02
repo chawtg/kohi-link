@@ -121,6 +121,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerBookingStore, EfBookingStore>();
         services.AddScoped<ICoordinatorBookingStore, EfBookingStore>();
         services.AddScoped<IVehicleStore, EfVehicleStore>();
+        services.AddScoped<IDriverShiftStore, EfDriverShiftStore>();
         services.AddScoped<IdentityCoordinatorBootstrapper>();
         return services;
     }
