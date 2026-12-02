@@ -16,8 +16,23 @@ type Route = {
     accessNotes: string | null
     suburb: string
     slot: string
+    status: string
+    latitude?: number | null
+    longitude?: number | null
     items: Array<{ sizePreset: string; weightKg: number }>
   }>
+}
+
+function getDirectionsUrl(stop: Route['stops'][number]): string {
+  const hasCoordinates = Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude)
+  const destination = hasCoordinates
+    ? `${stop.latitude},${stop.longitude}`
+    : `${stop.address}, ${stop.suburb}`
+  const query = new URLSearchParams({
+    api: '1',
+    destination,
+  })
+  return `https://www.google.com/maps/dir/?${query.toString()}`
 }
 
 export default function DriverRoute({ apiBaseUrl }: DriverRouteProps) {
@@ -59,22 +74,31 @@ export default function DriverRoute({ apiBaseUrl }: DriverRouteProps) {
 
   if (loading) return <p>Loading your route…</p>
   if (error) return <p className="form-error" role="alert">{error}</p>
-  if (!route) return <p>No assigned route for today.</p>
+  if (!route) return <p role="status">No pickups assigned today</p>
 
   return (
-    <section aria-label="Today's assigned route">
-      <p>{route.vehicleRegistration}</p>
+    <section className="driver-route" aria-label="Today's assigned route">
+      <p>Vehicle: {route.vehicleRegistration}</p>
       {route.stops.length === 0
-        ? <p>No stops on your route.</p>
+        ? <p role="status">No pickups assigned today</p>
         : (
-          <ol aria-label="Today's route stops">
+          <ol className="driver-route__stops" aria-label="Today's route stops">
             {route.stops.map((stop) => (
               <li key={stop.bookingId}>
-                <article>
+                <article className="driver-route__stop">
                   <h3>{stop.reference}</h3>
-                  <p>{stop.address} — {stop.suburb}</p>
-                  <p>{stop.slot}</p>
-                  {stop.accessNotes && <p>Access notes: {stop.accessNotes}</p>}
+                  <p className="driver-route__address">
+                    Address: {stop.address} — {stop.suburb}
+                  </p>
+                  <a className="driver-route__navigate" href={getDirectionsUrl(stop)}>
+                    Navigate
+                  </a>
+                  <p>Time slot: {stop.slot}</p>
+                  <p>Access notes: {stop.accessNotes || 'None provided'}</p>
+                  <p>{stop.items.length} {stop.items.length === 1 ? 'item' : 'items'}</p>
+                  {stop.status === 'Cancelled' && (
+                    <p className="driver-route__cancelled" role="status">Cancelled</p>
+                  )}
                   <ul aria-label={`Items for ${stop.reference}`}>
                     {stop.items.map((item, index) => (
                       <li key={`${stop.bookingId}-${index}`}>

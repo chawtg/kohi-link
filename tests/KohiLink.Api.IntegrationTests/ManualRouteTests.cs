@@ -61,6 +61,8 @@ public sealed class ManualRouteTests :
             stop => Assert.Equal(bookings[2].Id, stop.BookingId),
             stop => Assert.Equal(bookings[0].Id, stop.BookingId),
             stop => Assert.Equal(bookings[1].Id, stop.BookingId));
+        Assert.Equal(-36.8485, route.Stops[0].Latitude);
+        Assert.Equal(174.7633, route.Stops[0].Longitude);
 
         var reorderedIds = new[] { bookings[1].Id, bookings[2].Id, bookings[0].Id };
         var reorderResponse = await coordinatorClient.PutAsJsonAsync(
@@ -332,6 +334,8 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
                     booking.Slot,
                     BookingStatusNames.Format(booking.Status),
                     stop.SequenceNumber,
+                    booking.Latitude,
+                    booking.Longitude,
                     booking.Items.Select(item =>
                         new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
             })

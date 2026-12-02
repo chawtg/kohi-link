@@ -4,6 +4,10 @@ body {
   line-height: 1.5;
 }
 
+* {
+  box-sizing: border-box;
+}
+
 main {
   max-width: 40rem;
   margin: 0 auto;
@@ -80,4 +84,50 @@ fieldset {
 
 fieldset fieldset {
   border-color: #d0d5dd;
+}
+
+.driver-route {
+  min-width: 0;
+}
+
+.driver-route__stops {
+  display: grid;
+  gap: 0.75rem;
+  list-style-position: inside;
+  margin: 0;
+  padding: 0;
+}
+
+.driver-route__stops > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.driver-route__stop {
+  border: 1px solid #d0d5dd;
+  border-radius: 0.5rem;
+  margin-top: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.75rem;
+}
+
+.driver-route__stop h3 {
+  margin-top: 0;
+}
+
+.driver-route__address {
+  font-weight: 600;
+}
+
+.driver-route__navigate {
+  align-items: center;
+  display: inline-flex;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+}
+
+.driver-route__cancelled {
+  color: #b42318;
+  font-weight: 600;
 }

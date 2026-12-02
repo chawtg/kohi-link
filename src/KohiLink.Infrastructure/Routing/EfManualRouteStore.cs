@@ -219,6 +219,8 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
                     booking.Slot,
                     BookingStatusNames.Format(booking.Status),
                     stop.SequenceNumber,
+                    booking.Latitude,
+                    booking.Longitude,
                     booking.Items.Select(item =>
                         new ManualRouteItem(item.SizePreset, item.WeightKg)).ToArray());
             })
