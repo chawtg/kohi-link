@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using KohiLink.Domain.Bookings;
 using KohiLink.Domain.Fleet;
+using KohiLink.Domain.Routing;
 
 namespace KohiLink.Infrastructure.Identity;
 
@@ -14,6 +15,8 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
     public DbSet<BookingStatusHistory> BookingStatusHistory => Set<BookingStatusHistory>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<DriverShift> DriverShifts => Set<DriverShift>();
+    public DbSet<Route> Routes => Set<Route>();
+    public DbSet<RouteStop> RouteStops => Set<RouteStop>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -122,6 +125,54 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(shift => shift.StartTime).IsRequired();
             entity.Property(shift => shift.EndTime).IsRequired();
             entity.Property(shift => shift.VehicleId).IsRequired();
+        });
+
+        builder.Entity<Route>(entity =>
+        {
+            entity.ToTable("routes");
+            entity.HasKey(route => route.Id);
+            entity.HasIndex(route => new { route.DriverId, route.PickupDate })
+                .IsUnique()
+                .HasDatabaseName("IX_routes_DriverId_PickupDate");
+            entity.HasOne<KohiLinkIdentityUser>()
+                .WithMany()
+                .HasForeignKey(route => route.DriverId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Vehicle>()
+                .WithMany()
+                .HasForeignKey(route => route.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(route => route.DriverId).HasMaxLength(450).IsRequired();
+            entity.Property(route => route.PickupDate).IsRequired();
+            entity.Property(route => route.VehicleId).IsRequired();
+            entity.Property(route => route.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(route => route.CreatedAt).IsRequired();
+            entity.HasMany(route => route.Stops)
+                .WithOne()
+                .HasForeignKey(stop => stop.RouteId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Navigation(route => route.Stops).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        builder.Entity<RouteStop>(entity =>
+        {
+            entity.ToTable("route_stops");
+            entity.HasKey(stop => stop.Id);
+            entity.HasIndex(stop => new { stop.RouteId, stop.SequenceNumber })
+                .IsUnique()
+                .HasDatabaseName("IX_route_stops_RouteId_SequenceNumber");
+            entity.HasIndex(stop => stop.BookingId)
+                .IsUnique()
+                .HasFilter("\"IsActive\" = TRUE")
+                .HasDatabaseName("IX_route_stops_BookingId_Active");
+            entity.HasOne<Booking>()
+                .WithMany()
+                .HasForeignKey(stop => stop.BookingId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(stop => stop.RouteId).IsRequired();
+            entity.Property(stop => stop.BookingId).IsRequired();
+            entity.Property(stop => stop.SequenceNumber).IsRequired();
+            entity.Property(stop => stop.IsActive).IsRequired();
         });
 
         builder.Entity<KohiLinkIdentityUser>()

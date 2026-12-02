@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using KohiLink.Api.Endpoints;
 using KohiLink.Application.Bookings;
+using KohiLink.Application.Routing;
 using KohiLink.Domain.Bookings;
 using KohiLink.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
@@ -449,6 +450,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
     {
         public RecordingBookingStore Store { get; } = new();
         public RecordingCustomerBookingReader BookingReader { get; } = new();
+        public RecordingManualRouteStore RouteStore { get; } = new();
         public RecordingAddressGeocoder Geocoder { get; } = new();
         public MutableTimeProvider Clock { get; } = new(
             new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero));
@@ -468,12 +470,14 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
                 services.RemoveAll<ICustomerBookingReader>();
                 services.RemoveAll<ICustomerBookingStore>();
                 services.RemoveAll<ICoordinatorBookingStore>();
+                services.RemoveAll<IManualRouteStore>();
                 services.RemoveAll<IAddressGeocoder>();
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<IBookingStore>(Store);
                 services.AddSingleton<ICustomerBookingReader>(BookingReader);
                 services.AddSingleton<ICustomerBookingStore>(Store);
                 services.AddSingleton<ICoordinatorBookingStore>(Store);
+                services.AddSingleton<IManualRouteStore>(RouteStore);
                 services.AddSingleton<IAddressGeocoder>(Geocoder);
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddSingleton<IStartupFilter, CustomerBookingTestStartupFilter>();
