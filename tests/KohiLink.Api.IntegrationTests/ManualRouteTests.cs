@@ -413,6 +413,38 @@ public sealed class ManualRouteTests :
     }
 
     [Fact]
+    public async Task SuggestRoutes_InvalidPlan_ReturnsClearErrorAndKeepsManualAssignmentAvailable()
+    {
+        var booking = CreateBooking("KL-SUGGEST05");
+        _factory.SuggestionStore.Reset([booking], CreatePlanningDrivers(1));
+        _factory.RoutePlanner.Plan = input => new RoutePlanResult(
+            [
+                new RoutePlanRoute(
+                    input.Vehicles[0].Id,
+                    32_400,
+                    14_460,
+                    0,
+                    [new RoutePlanStop(input.Pickups[0].Id, 46_860, 0)])
+            ],
+            []);
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Coordinator);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/coordinator/routes/suggest",
+            new { pickupDate = PickupDate });
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>();
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal("Route suggestion could not be verified", problem!.Title);
+        Assert.Contains("outside its time window", problem.Detail);
+        Assert.Contains("assign pickups manually", problem.Detail);
+        Assert.Empty(_factory.SuggestionStore.SavedRoutes);
+        Assert.Null(_factory.SuggestionStore.SavedRun);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+    }
+
+    [Fact]
     public async Task SuggestRoutes_DailyQuotaReached_ReturnsUnavailableWithoutCallingPlanner()
     {
         _factory.SuggestionStore.Reset(

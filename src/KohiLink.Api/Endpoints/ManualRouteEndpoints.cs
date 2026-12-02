@@ -158,7 +158,7 @@ public static class ManualRouteEndpoints
             {
                 return Results.Problem(
                     title: "Route suggestion could not be verified",
-                    detail: exception.Message,
+                    detail: $"{exception.Message} You can still assign pickups manually.",
                     statusCode: StatusCodes.Status502BadGateway);
             }
             catch (RoutePlanningConflictException exception)

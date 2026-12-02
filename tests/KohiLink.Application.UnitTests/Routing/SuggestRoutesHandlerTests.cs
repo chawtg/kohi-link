@@ -64,6 +64,140 @@ public sealed class SuggestRoutesHandlerTests
     }
 
     [Fact]
+    public async Task SuggestRoutes_UnassignedPickupThatFits_ReturnsCouldNotFitReasonAndStaysScheduled()
+    {
+        var booking = CreateScheduledBooking(1);
+        var store = new RecordingRouteSuggestionStore([booking], [CreateDriver("driver-1")]);
+        var planner = new RecordingRoutePlanner(input =>
+            new RoutePlanResult([], [input.Pickups[0].Id]));
+
+        var result = await CreateHandler(store, planner).HandleAsync(
+            new SuggestRoutesCommand(PickupDate, null),
+            CancellationToken.None);
+
+        Assert.Equal(SuggestRoutesStatus.Suggested, result.Status);
+        var unassigned = Assert.Single(store.SavedRun!.Unassigned);
+        Assert.Equal(booking.Id, unassigned.BookingId);
+        Assert.Equal("Could not fit with the other pickups", unassigned.Reason);
+        Assert.Empty(store.SavedRoutes);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+    }
+
+    [Fact]
+    public async Task SuggestRoutes_MorningPickupAndAfternoonShift_ReturnsOutsideShiftReason()
+    {
+        var booking = CreateScheduledBooking(1);
+        var driver = CreateDriver(
+            "driver-1",
+            shiftStart: new TimeOnly(13, 0),
+            shiftEnd: new TimeOnly(17, 0));
+        var store = new RecordingRouteSuggestionStore([booking], [driver]);
+        var planner = new RecordingRoutePlanner(input =>
+            new RoutePlanResult([], [input.Pickups[0].Id]));
+
+        await CreateHandler(store, planner).HandleAsync(
+            new SuggestRoutesCommand(PickupDate, null),
+            CancellationToken.None);
+
+        var pickupInput = Assert.Single(planner.Input!.Pickups);
+        Assert.Equal(32_400, pickupInput.WindowStartSeconds);
+        Assert.Equal(46_800, pickupInput.WindowEndSeconds);
+        var vehicleInput = Assert.Single(planner.Input.Vehicles);
+        Assert.Equal(46_800, vehicleInput.ShiftStartSeconds);
+        Assert.Equal(61_200, vehicleInput.ShiftEndSeconds);
+        var unassigned = Assert.Single(store.SavedRun!.Unassigned);
+        Assert.Equal("Outside shift", unassigned.Reason);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+    }
+
+    [Fact]
+    public async Task SuggestRoutes_PickupAtSlotEnd_IsAccepted()
+    {
+        var booking = CreateScheduledBooking(1);
+        var store = new RecordingRouteSuggestionStore([booking], [CreateDriver("driver-1")]);
+        var planner = new RecordingRoutePlanner(input => new RoutePlanResult(
+            [
+                new RoutePlanRoute(
+                    input.Vehicles[0].Id,
+                    32_400,
+                    14_400,
+                    0,
+                    [new RoutePlanStop(input.Pickups[0].Id, 46_800, 0)])
+            ],
+            []));
+
+        await CreateHandler(store, planner).HandleAsync(
+            new SuggestRoutesCommand(PickupDate, null),
+            CancellationToken.None);
+
+        var stop = Assert.Single(Assert.Single(store.SavedRoutes).Stops);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero),
+            stop.PlannedArrivalAt);
+    }
+
+    [Fact]
+    public async Task SuggestRoutes_PickupAfterSlotEnd_RejectsWithoutSaving()
+    {
+        var booking = CreateScheduledBooking(1);
+        var store = new RecordingRouteSuggestionStore([booking], [CreateDriver("driver-1")]);
+        var planner = new RecordingRoutePlanner(input => new RoutePlanResult(
+            [
+                new RoutePlanRoute(
+                    input.Vehicles[0].Id,
+                    32_400,
+                    14_460,
+                    0,
+                    [new RoutePlanStop(input.Pickups[0].Id, 46_860, 0)])
+            ],
+            []));
+
+        var exception = await Assert.ThrowsAsync<InvalidRoutePlanException>(() =>
+            CreateHandler(store, planner).HandleAsync(
+                new SuggestRoutesCommand(PickupDate, null),
+                CancellationToken.None));
+
+        Assert.Contains("outside its time window", exception.Message);
+        Assert.Empty(store.SavedRoutes);
+        Assert.Null(store.SavedRun);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+    }
+
+    [Fact]
+    public async Task SuggestRoutes_StopInsideSlotButOutsideDriverShift_RejectsWithoutSaving()
+    {
+        var booking = CreateScheduledBooking(1, slot: "Afternoon");
+        var store = new RecordingRouteSuggestionStore(
+            [booking],
+            [
+                CreateDriver(
+                    "driver-1",
+                    shiftStart: new TimeOnly(9, 0),
+                    shiftEnd: new TimeOnly(15, 0))
+            ]);
+        var planner = new RecordingRoutePlanner(input => new RoutePlanResult(
+            [
+                new RoutePlanRoute(
+                    input.Vehicles[0].Id,
+                    32_400,
+                    22_260,
+                    0,
+                    [new RoutePlanStop(input.Pickups[0].Id, 54_060, 0)])
+            ],
+            []));
+
+        var exception = await Assert.ThrowsAsync<InvalidRoutePlanException>(() =>
+            CreateHandler(store, planner).HandleAsync(
+                new SuggestRoutesCommand(PickupDate, null),
+                CancellationToken.None));
+
+        Assert.Contains("outside its time window", exception.Message);
+        Assert.Empty(store.SavedRoutes);
+        Assert.Null(store.SavedRun);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+    }
+
+    [Fact]
     public async Task SuggestRoutes_MoreThanThreeDrivers_RequiresSelectionBeforeCallingPlanner()
     {
         var store = new RecordingRouteSuggestionStore(
@@ -171,6 +305,13 @@ public sealed class SuggestRoutesHandlerTests
         var stop = Assert.Single(route.Stops);
         Assert.Equal(new DateTimeOffset(2026, 12, 14, 22, 1, 40, TimeSpan.Zero),
             stop.PlannedArrivalAt);
+        var localArrival = TimeZoneInfo.ConvertTime(
+            stop.PlannedArrivalAt!.Value,
+            TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland"));
+        Assert.InRange(
+            TimeOnly.FromDateTime(localArrival.DateTime),
+            new TimeOnly(9, 0),
+            new TimeOnly(13, 0));
         Assert.Equal(3_700, stop.WaitingTimeSeconds);
     }
 
@@ -209,7 +350,8 @@ public sealed class SuggestRoutesHandlerTests
 
     private static Booking CreateScheduledBooking(
         int number,
-        IEnumerable<BookingItem>? items = null)
+        IEnumerable<BookingItem>? items = null,
+        string slot = "Morning")
     {
         var booking = new Booking(
             $"KL-PLAN{number:000000}",
@@ -220,7 +362,7 @@ public sealed class SuggestRoutesHandlerTests
             -36.8485,
             174.7633,
             PickupDate,
-            "Morning",
+            slot,
             "0210000000",
             Now,
             items ?? [new BookingItem("Small", 2m, 20, 20, 20)]);
@@ -230,7 +372,9 @@ public sealed class SuggestRoutesHandlerTests
 
     private static RoutePlanningDriver CreateDriver(
         string id,
-        decimal maxLoadKg = 100m) =>
+        decimal maxLoadKg = 100m,
+        TimeOnly? shiftStart = null,
+        TimeOnly? shiftEnd = null) =>
         new(
             id,
             id,
@@ -238,8 +382,8 @@ public sealed class SuggestRoutesHandlerTests
             "ABC123",
             maxLoadKg,
             1m,
-            new TimeOnly(9, 0),
-            new TimeOnly(17, 0));
+            shiftStart ?? new TimeOnly(9, 0),
+            shiftEnd ?? new TimeOnly(17, 0));
 
     private static RoutePlanResult CreatePlan(RoutePlanInput input)
     {
