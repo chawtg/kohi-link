@@ -13,6 +13,7 @@ public sealed record AssignManualRouteRequest(
     Guid[]? BookingIds);
 
 public sealed record ReorderManualRouteRequest(Guid[]? BookingIds);
+public sealed record MoveSuggestedStopRequest(Guid? SourceRouteId, Guid TargetRouteId);
 public sealed record FailDriverStopRequest(string? Reason, string? Note);
 /// <summary>Requests a draft route suggestion for scheduled pickups on one date.</summary>
 public sealed record SuggestRoutesRequest(DateOnly PickupDate, string[]? DriverIds);
@@ -179,6 +180,113 @@ public static class ManualRouteEndpoints
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status502BadGateway)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        routes.MapPost("/suggestion/{planningRunId:guid}/stops/{bookingId:guid}/move", async (
+            Guid planningRunId,
+            Guid bookingId,
+            MoveSuggestedStopRequest request,
+            MoveSuggestedStopHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            try
+            {
+                var result = await handler.HandleAsync(
+                    new MoveSuggestedStopCommand(
+                        planningRunId,
+                        bookingId,
+                        request.SourceRouteId,
+                        request.TargetRouteId),
+                    cancellationToken);
+                return result.Status switch
+                {
+                    MoveSuggestedStopStatus.Moved => Results.Ok(result.Suggestion),
+                    MoveSuggestedStopStatus.NotFound => Results.NotFound(),
+                    MoveSuggestedStopStatus.InvalidMove => Results.ValidationProblem(
+                        new Dictionary<string, string[]>
+                        {
+                            ["bookingId"] = ["The pickup must be unassigned or on a different draft route."]
+                        }),
+                    _ => throw new InvalidOperationException("Unknown suggested stop move result.")
+                };
+            }
+            catch (RoutePlanningUnavailableException exception)
+            {
+                return Results.Problem(
+                    title: "Route review is unavailable",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (InvalidRoutePlanException exception)
+            {
+                return Results.Problem(
+                    title: "Route could not be recalculated",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (RoutePlanningConflictException exception)
+            {
+                return Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Route suggestion changed",
+                    Detail = exception.Message
+                });
+            }
+        })
+        .WithName("MoveSuggestedRouteStop")
+        .WithSummary("Move a pickup between suggested routes and recalculate both routes")
+        .Produces<CoordinatorRouteSuggestion>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        routes.MapPost("/{routeId:guid}/approve", async (
+            Guid routeId,
+            ClaimsPrincipal user,
+            ApproveRouteHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            var coordinatorId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(coordinatorId))
+            {
+                return Results.Unauthorized();
+            }
+
+            try
+            {
+                var result = await handler.HandleAsync(
+                    new ApproveRouteCommand(routeId, coordinatorId),
+                    cancellationToken);
+                return result.Status switch
+                {
+                    ApproveRouteStatus.Approved => Results.NoContent(),
+                    ApproveRouteStatus.NotFound => Results.NotFound(),
+                    ApproveRouteStatus.Conflict => Results.ValidationProblem(
+                        result.Errors!.ToDictionary(pair => pair.Key, pair => pair.Value),
+                        statusCode: StatusCodes.Status409Conflict),
+                    ApproveRouteStatus.InvalidPickups => Results.ValidationProblem(
+                        result.Errors!.ToDictionary(pair => pair.Key, pair => pair.Value)),
+                    ApproveRouteStatus.OverCapacity => Results.ValidationProblem(
+                        result.Errors!.ToDictionary(pair => pair.Key, pair => pair.Value),
+                        statusCode: StatusCodes.Status409Conflict),
+                    _ => throw new InvalidOperationException("Unknown route approval result.")
+                };
+            }
+            catch (BookingConcurrencyException exception)
+            {
+                return Results.Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Pickup was changed",
+                    Detail = exception.Message
+                });
+            }
+        })
+        .WithName("ApproveSuggestedRoute")
+        .WithSummary("Approve a draft route after validating vehicle capacity")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesValidationProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status409Conflict);
 
         routes.MapPost("/", async (
             AssignManualRouteRequest request,

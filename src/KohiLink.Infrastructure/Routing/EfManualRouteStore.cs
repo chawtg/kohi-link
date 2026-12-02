@@ -183,6 +183,55 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
         }
     }
 
+    public async Task<RouteApprovalData?> GetRouteApprovalDataAsync(
+        Guid routeId,
+        CancellationToken cancellationToken)
+    {
+        var route = await dbContext.Routes
+            .Include(item => item.Stops)
+            .SingleOrDefaultAsync(item => item.Id == routeId, cancellationToken);
+        if (route is null)
+        {
+            return null;
+        }
+
+        var vehicle = await dbContext.Vehicles.SingleOrDefaultAsync(
+            item => item.Id == route.VehicleId,
+            cancellationToken);
+        if (vehicle is null)
+        {
+            return null;
+        }
+
+        var bookingIds = route.Stops.Select(stop => stop.BookingId).ToArray();
+        var pickups = await dbContext.Bookings
+            .Include(booking => booking.Items)
+            .Where(booking => bookingIds.Contains(booking.Id))
+            .ToArrayAsync(cancellationToken);
+        return new(route, vehicle, pickups);
+    }
+
+    public async Task SaveApprovedRouteAsync(
+        Route route,
+        IReadOnlyList<BookingStatusHistory> history,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.BookingStatusHistory.AddRangeAsync(history, cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new BookingConcurrencyException(
+                "A pickup was changed by someone else. Reload and try again.",
+                exception);
+        }
+    }
+
     public async Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
         string driverId,
         DateOnly pickupDate,
@@ -242,10 +291,8 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
             .Where(user => user.Id == route.DriverId)
             .Select(user => user.FullName)
             .SingleAsync(cancellationToken);
-        var vehicleRegistration = await dbContext.Vehicles
-            .Where(vehicle => vehicle.Id == route.VehicleId)
-            .Select(vehicle => vehicle.Registration)
-            .SingleAsync(cancellationToken);
+        var vehicle = await dbContext.Vehicles
+            .SingleAsync(item => item.Id == route.VehicleId, cancellationToken);
         var bookingIds = route.Stops
             .Where(stop => stop.IsActive)
             .Select(stop => stop.BookingId)
@@ -289,12 +336,17 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
             driverName,
             route.PickupDate,
             route.VehicleId,
-            vehicleRegistration,
+            vehicle.Registration,
             route.Status.ToString(),
             route.PlannedDepartureAt,
             route.TotalTravelTimeSeconds,
             route.TotalWaitingTimeSeconds,
-            stops);
+            stops,
+            bookings.Values.Sum(booking =>
+                booking.Items.Sum(item => item.WeightKg)),
+            bookings.Values.Sum(PickupMetrics.GetVolumeM3),
+            vehicle.MaxLoadKg,
+            vehicle.CargoVolumeM3);
     }
 
     private static bool IsAssignmentConflict(DbUpdateException exception) =>

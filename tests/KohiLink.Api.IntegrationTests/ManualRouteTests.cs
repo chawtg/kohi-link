@@ -81,6 +81,58 @@ public sealed class ManualRouteTests :
     }
 
     [Fact]
+    public async Task Driver_DoesNotSeeDraftRouteUntilCoordinatorApprovesIt()
+    {
+        var booking = CreateBooking("KL-APPROVE01");
+        _factory.RouteStore.Reset(booking);
+        var route = _factory.RouteStore.SeedDraftRoute(booking);
+
+        using var driverClient = _factory.CreateClient();
+        await SignInAsAsync(driverClient, IdentityRoles.Driver);
+        var draftResponse = await driverClient.GetAsync(
+            $"/api/driver/route?date={PickupDate:yyyy-MM-dd}");
+
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+        var approvalResponse = await coordinatorClient.PostAsync(
+            $"/api/coordinator/routes/{route.Id}/approve",
+            null);
+        var approvedResponse = await driverClient.GetAsync(
+            $"/api/driver/route?date={PickupDate:yyyy-MM-dd}");
+        var approvedRoute = await approvedResponse.Content.ReadFromJsonAsync<ManualRouteView>();
+
+        Assert.Equal(HttpStatusCode.NotFound, draftResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, approvalResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, approvedResponse.StatusCode);
+        Assert.Equal(RouteStatus.Approved, route.Status);
+        Assert.Equal(BookingStatus.Assigned, booking.Status);
+        Assert.Single(_factory.RouteStore.History);
+        Assert.Equal("Assigned", approvedRoute!.Stops.Single().Status);
+    }
+
+    [Fact]
+    public async Task Approve_OverCapacityRoute_ReturnsExcessAndLeavesPickupsScheduled()
+    {
+        var booking = CreateBooking("KL-APPROVE02", weightKg: 7m);
+        _factory.RouteStore.Reset([booking], maxLoadKg: 5m, cargoVolumeM3: 0.0001m);
+        var route = _factory.RouteStore.SeedDraftRoute(booking);
+        using var coordinatorClient = _factory.CreateClient();
+        await SignInAsAsync(coordinatorClient, IdentityRoles.Coordinator);
+
+        var response = await coordinatorClient.PostAsync(
+            $"/api/coordinator/routes/{route.Id}/approve",
+            null);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemResponse>();
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("2 kg", problem!.Errors["routeId"][0]);
+        Assert.Contains("0.0059 m³", problem.Errors["routeId"][0]);
+        Assert.Equal(RouteStatus.Draft, route.Status);
+        Assert.Equal(BookingStatus.Scheduled, booking.Status);
+        Assert.Empty(_factory.RouteStore.History);
+    }
+
+    [Fact]
     public async Task Driver_StartArriveAndCollectStop_RecordsProgressForRouteView()
     {
         var booking = CreateBooking("KL-MANUAL11");
@@ -557,6 +609,25 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
     public Route? SavedRoute { get; private set; }
     public List<BookingStatusHistory> History { get; } = [];
 
+    public Route SeedDraftRoute(params Booking[] bookings)
+    {
+        var now = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var route = Route.CreateDraft(
+            "customer-test-id",
+            new DateOnly(2026, 12, 15),
+            _vehicle.Id,
+            now,
+            now.AddHours(9),
+            3_600,
+            0,
+            bookings.Select((booking, index) => new PlannedRouteStop(
+                booking.Id,
+                now.AddHours(10).AddMinutes(index),
+                0)));
+        SavedRoute = route;
+        return route;
+    }
+
     public void Reset(
         params Booking[] bookings)
     {
@@ -624,6 +695,7 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
         CancellationToken cancellationToken) =>
         Task.FromResult<ManualRouteView?>(
             SavedRoute?.DriverId == driverId && SavedRoute.PickupDate == pickupDate
+                && SavedRoute.Status == RouteStatus.Approved
                 ? BuildView(SavedRoute)
                 : null);
 
@@ -666,6 +738,29 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
         return Task.CompletedTask;
     }
 
+    public Task<RouteApprovalData?> GetRouteApprovalDataAsync(
+        Guid routeId,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<RouteApprovalData?>(
+            SavedRoute?.Id == routeId
+                ? new(
+                    SavedRoute,
+                    _vehicle,
+                    _bookings.Where(booking =>
+                        SavedRoute.Stops.Any(stop => stop.BookingId == booking.Id && stop.IsActive))
+                        .ToArray())
+                : null);
+
+    public Task SaveApprovedRouteAsync(
+        Route route,
+        IReadOnlyList<BookingStatusHistory> history,
+        CancellationToken cancellationToken)
+    {
+        SavedRoute = route;
+        History.AddRange(history);
+        return Task.CompletedTask;
+    }
+
     public Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
         string driverId,
         DateOnly pickupDate,
@@ -674,6 +769,7 @@ public sealed class RecordingManualRouteStore : IManualRouteStore
     {
         var stop = SavedRoute?.DriverId == driverId
             && SavedRoute.PickupDate == pickupDate
+            && SavedRoute.Status == RouteStatus.Approved
             ? SavedRoute.Stops.SingleOrDefault(item =>
                 item.BookingId == bookingId && item.IsActive)
             : null;

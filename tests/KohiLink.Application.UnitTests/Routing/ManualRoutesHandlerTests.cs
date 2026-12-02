@@ -501,6 +501,24 @@ public sealed class ManualRoutesHandlerTests
             return Task.CompletedTask;
         }
 
+        public Task<RouteApprovalData?> GetRouteApprovalDataAsync(
+            Guid routeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<RouteApprovalData?>(
+                RouteToUpdate?.Id == routeId && Vehicle is not null
+                    ? new(RouteToUpdate, Vehicle, SelectedBookings)
+                    : null);
+
+        public Task SaveApprovedRouteAsync(
+            Route route,
+            IReadOnlyList<BookingStatusHistory> history,
+            CancellationToken cancellationToken)
+        {
+            SavedRoute = route;
+            SavedHistory = history;
+            return Task.CompletedTask;
+        }
+
         public Task<DriverStopUpdateData?> GetDriverStopForUpdateAsync(
             string driverId,
             DateOnly pickupDate,
