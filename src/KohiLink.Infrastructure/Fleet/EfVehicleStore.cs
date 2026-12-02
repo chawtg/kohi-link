@@ -58,12 +58,22 @@ public sealed class EfVehicleStore(KohiLinkIdentityDbContext dbContext) : IVehic
 
     public async Task<IReadOnlyList<VehicleSummary>> ListAsync(
         bool availableOnly,
+        DateOnly? date,
+        string? exceptDriverId,
         CancellationToken cancellationToken)
     {
         var query = dbContext.Vehicles.AsNoTracking().AsQueryable();
         if (availableOnly)
         {
             query = query.Where(vehicle => vehicle.IsAvailable);
+        }
+
+        if (date.HasValue)
+        {
+            query = query.Where(vehicle => !dbContext.DriverShifts.Any(
+                shift => shift.VehicleId == vehicle.Id
+                    && shift.ShiftDate == date.Value
+                    && shift.DriverId != exceptDriverId));
         }
 
         return await query

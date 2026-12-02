@@ -230,6 +230,8 @@ public sealed class RecordingVehicleStore : IVehicleStore
 
     public Task<IReadOnlyList<VehicleSummary>> ListAsync(
         bool availableOnly,
+        DateOnly? date,
+        string? exceptDriverId,
         CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<VehicleSummary>>(
             _vehicles

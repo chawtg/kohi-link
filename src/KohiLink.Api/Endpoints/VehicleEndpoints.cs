@@ -26,16 +26,26 @@ public static class VehicleEndpoints
             ListVehiclesHandler handler,
             CancellationToken cancellationToken) =>
         {
-            var result = await handler.HandleAsync(availableOnly: false, cancellationToken);
+            var result = await handler.HandleAsync(
+                availableOnly: false,
+                date: null,
+                exceptDriverId: null,
+                cancellationToken);
             return Results.Ok(result);
         })
         .WithName("ListVehicles");
 
         vehicles.MapGet("/available", async (
+            DateOnly? date,
+            string? driverId,
             ListVehiclesHandler handler,
             CancellationToken cancellationToken) =>
         {
-            var result = await handler.HandleAsync(availableOnly: true, cancellationToken);
+            var result = await handler.HandleAsync(
+                availableOnly: true,
+                date,
+                driverId,
+                cancellationToken);
             return Results.Ok(result);
         })
         .WithName("ListAvailableVehicles");

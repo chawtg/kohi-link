@@ -17,6 +17,8 @@ builder.Services.AddScoped<ListCoordinatorBookingsHandler>();
 builder.Services.AddScoped<CreateVehicleHandler>();
 builder.Services.AddScoped<UpdateVehicleHandler>();
 builder.Services.AddScoped<ListVehiclesHandler>();
+builder.Services.AddScoped<SetDriverShiftHandler>();
+builder.Services.AddScoped<ListDriverShiftsHandler>();
 builder.Services.AddScoped<GetCoordinatorBookingHandler>();
 builder.Services.AddScoped<AcceptCoordinatorBookingHandler>();
 builder.Services.AddScoped<ListCustomerBookingsHandler>();
@@ -46,6 +48,7 @@ app.MapSignIn();
 app.MapCustomerBookings();
 app.MapCoordinatorBookings();
 app.MapVehicles();
+app.MapDriverShifts();
 
 if (!app.Environment.IsEnvironment("Testing"))
 {

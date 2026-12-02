@@ -13,6 +13,7 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
     public DbSet<BookingItem> BookingItems => Set<BookingItem>();
     public DbSet<BookingStatusHistory> BookingStatusHistory => Set<BookingStatusHistory>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<DriverShift> DriverShifts => Set<DriverShift>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -93,6 +94,34 @@ public sealed class KohiLinkIdentityDbContext(DbContextOptions<KohiLinkIdentityD
             entity.Property(vehicle => vehicle.MaxLoadKg).IsRequired();
             entity.Property(vehicle => vehicle.CargoVolumeM3).IsRequired();
             entity.Property(vehicle => vehicle.IsAvailable).IsRequired();
+        });
+
+        builder.Entity<DriverShift>(entity =>
+        {
+            entity.ToTable("driver_shifts", table =>
+                table.HasCheckConstraint(
+                    "CK_driver_shifts_EndAfterStart",
+                    "\"EndTime\" > \"StartTime\""));
+            entity.HasKey(shift => shift.Id);
+            entity.HasIndex(shift => new { shift.DriverId, shift.ShiftDate })
+                .IsUnique()
+                .HasDatabaseName("IX_driver_shifts_DriverId_ShiftDate");
+            entity.HasIndex(shift => new { shift.VehicleId, shift.ShiftDate })
+                .IsUnique()
+                .HasDatabaseName("IX_driver_shifts_VehicleId_ShiftDate");
+            entity.HasOne<KohiLinkIdentityUser>()
+                .WithMany()
+                .HasForeignKey(shift => shift.DriverId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Vehicle>()
+                .WithMany()
+                .HasForeignKey(shift => shift.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(shift => shift.DriverId).HasMaxLength(450).IsRequired();
+            entity.Property(shift => shift.ShiftDate).IsRequired();
+            entity.Property(shift => shift.StartTime).IsRequired();
+            entity.Property(shift => shift.EndTime).IsRequired();
+            entity.Property(shift => shift.VehicleId).IsRequired();
         });
 
         builder.Entity<KohiLinkIdentityUser>()
