@@ -10,6 +10,9 @@ public sealed class Route
     public Guid VehicleId { get; private set; }
     public RouteStatus Status { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? PlannedDepartureAt { get; private set; }
+    public int? TotalTravelTimeSeconds { get; private set; }
+    public int? TotalWaitingTimeSeconds { get; private set; }
     public IReadOnlyCollection<RouteStop> Stops => _stops;
 
     private Route()
@@ -27,6 +30,39 @@ public sealed class Route
         VehicleId = vehicleId;
         Status = RouteStatus.Approved;
         CreatedAt = createdAt;
+    }
+
+    public static Route CreateDraft(
+        string driverId,
+        DateOnly pickupDate,
+        Guid vehicleId,
+        DateTimeOffset createdAt,
+        DateTimeOffset plannedDepartureAt,
+        int totalTravelTimeSeconds,
+        int totalWaitingTimeSeconds,
+        IEnumerable<PlannedRouteStop> stops)
+    {
+        if (totalTravelTimeSeconds < 0 || totalWaitingTimeSeconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(totalTravelTimeSeconds));
+        }
+
+        var route = new Route(driverId, pickupDate, vehicleId, createdAt)
+        {
+            Status = RouteStatus.Draft,
+            PlannedDepartureAt = plannedDepartureAt,
+            TotalTravelTimeSeconds = totalTravelTimeSeconds,
+            TotalWaitingTimeSeconds = totalWaitingTimeSeconds
+        };
+        var plannedStops = stops.ToArray();
+        route.AddStops(plannedStops.Select(stop => stop.BookingId));
+        foreach (var stop in plannedStops)
+        {
+            route._stops.Single(item => item.BookingId == stop.BookingId)
+                .SetPlan(stop.PlannedArrivalAt, stop.WaitingTimeSeconds);
+        }
+
+        return route;
     }
 
     public void AddStops(IEnumerable<Guid> bookingIds)
@@ -66,3 +102,8 @@ public sealed class Route
         return true;
     }
 }
+
+public sealed record PlannedRouteStop(
+    Guid BookingId,
+    DateTimeOffset PlannedArrivalAt,
+    int WaitingTimeSeconds);

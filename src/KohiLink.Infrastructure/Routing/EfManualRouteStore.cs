@@ -273,6 +273,8 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
                     booking.Latitude,
                     booking.Longitude,
                     stop.ArrivedAt,
+                    stop.PlannedArrivalAt,
+                    stop.WaitingTimeSeconds,
                     booking.FailureReason is { } reason
                         ? PickupFailureReasonNames.Format(reason)
                         : null,
@@ -288,6 +290,10 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
             route.PickupDate,
             route.VehicleId,
             vehicleRegistration,
+            route.Status.ToString(),
+            route.PlannedDepartureAt,
+            route.TotalTravelTimeSeconds,
+            route.TotalWaitingTimeSeconds,
             stops);
     }
 

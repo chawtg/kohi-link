@@ -1,0 +1,26 @@
+@baseUrl = http://localhost:8080
+@pickupDate = 2026-12-15
+@driverId = driver-id-from-a-coordinator-session
+
+### Get the latest suggestion for a date
+GET {{baseUrl}}/api/coordinator/routes/suggestion?date={{pickupDate}}
+
+### Suggest routes using all available drivers (when there are at most three)
+POST {{baseUrl}}/api/coordinator/routes/suggest
+Content-Type: application/json
+
+{
+  "pickupDate": "{{pickupDate}}"
+}
+
+### Suggest routes using selected drivers (when more than three are available)
+POST {{baseUrl}}/api/coordinator/routes/suggest
+Content-Type: application/json
+
+{
+  "pickupDate": "{{pickupDate}}",
+  "driverIds": ["{{driverId}}"]
+}
+
+### Missing date validation
+GET {{baseUrl}}/api/coordinator/routes/suggestion
