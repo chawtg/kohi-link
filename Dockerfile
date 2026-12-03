@@ -16,7 +16,7 @@ COPY src/ src/
 RUN dotnet publish src/KohiLink.Api/KohiLink.Api.csproj -c Release -o /app/publish --no-restore
 
 # ---- Runtime stage: a small image with only what is needed to run
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 RUN mkdir -p /home/app/.aspnet/DataProtection-Keys \
     && chown -R $APP_UID /home/app/.aspnet
