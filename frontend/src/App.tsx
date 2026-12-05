@@ -176,11 +176,7 @@ export default function App() {
       if (path === '/sign-in' || path === '/register') return
       const requestedUrl = new URL(location, window.location.origin)
       const requestedPath = `${path}${requestedUrl.search}${requestedUrl.hash}`
-      window.history.replaceState(
-        null,
-        '',
-        `/sign-in?returnTo=${encodeURIComponent(requestedPath)}`,
-      )
+      navigate(`/sign-in?returnTo=${encodeURIComponent(requestedPath)}`, true)
       return
     }
 
@@ -188,9 +184,9 @@ export default function App() {
       const legacyPath = path === '/'
         ? legacyPathFromHash(role, new URL(location, window.location.origin).hash)
         : null
-      window.history.replaceState(null, '', legacyPath ?? homePaths[role])
+      navigate(legacyPath ?? homePaths[role], true)
     }
-  }, [location, role, sessionChecked])
+  }, [location, navigate, role, sessionChecked])
 
   function navigateToView(nextView: 'sign-in' | 'register') {
     const query = returnToPath(window.location.href)
