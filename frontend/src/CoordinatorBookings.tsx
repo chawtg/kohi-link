@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import Button from './ui/Button'
+import Card from './ui/Card'
+import EmptyState from './ui/EmptyState'
+import RouteTimeline from './ui/RouteTimeline'
+import SkeletonRows from './ui/SkeletonRows'
+import StatusBadge from './ui/StatusBadge'
 
 type BookingListItem = {
   id: string
@@ -40,6 +47,16 @@ type CoordinatorBookingsProps = {
   apiBaseUrl: string
 }
 
+type SortKey = 'reference' | 'suburb' | 'pickupDate' | 'status'
+type SortDirection = 'ascending' | 'descending'
+type Sort = { key: SortKey; direction: SortDirection } | null
+
+const sortableColumns: Array<{ key: SortKey; label: string }> = [
+  { key: 'reference', label: 'Reference' },
+  { key: 'suburb', label: 'Area' },
+  { key: 'pickupDate', label: 'Pickup date' },
+]
+
 const emptyFilters: Filters = { status: '', pickupDate: '', area: '' }
 const statuses = [
   'Requested',
@@ -51,6 +68,24 @@ const statuses = [
   'Failed',
   'Cancelled',
 ]
+
+function readFiltersFromUrl(): Filters {
+  const search = new URLSearchParams(window.location.search)
+  return {
+    status: search.get('status') ?? '',
+    pickupDate: search.get('pickupDate') ?? '',
+    area: search.get('area') ?? '',
+  }
+}
+
+function updateRequestUrl(values: Record<string, string | null>) {
+  const url = new URL(window.location.href)
+  for (const [key, value] of Object.entries(values)) {
+    if (value) url.searchParams.set(key, value)
+    else url.searchParams.delete(key)
+  }
+  window.history.pushState(null, '', `${url.pathname}${url.search}${url.hash}`)
+}
 
 async function readProblem(response: Response, fallback: string): Promise<string> {
   try {
@@ -70,6 +105,26 @@ function displayDate(date: string): string {
   }).format(new Date(year, month - 1, day))
 }
 
+function displayShortDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Intl.DateTimeFormat('en-NZ', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(year, month - 1, day))
+}
+
+function compareBookings(a: BookingListItem, b: BookingListItem, key: SortKey): number {
+  if (key === 'status') return statuses.indexOf(a.status) - statuses.indexOf(b.status)
+  return a[key].localeCompare(b[key])
+}
+
+// Client-side navigation without a router prop: App listens for popstate.
+function goToPath(path: string) {
+  window.history.pushState(null, '', path)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
 function displayDateTime(dateTime: string): string {
   return new Intl.DateTimeFormat('en-NZ', {
     dateStyle: 'medium',
@@ -79,13 +134,17 @@ function displayDateTime(dateTime: string): string {
 }
 
 export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsProps) {
-  const [draftFilters, setDraftFilters] = useState<Filters>(emptyFilters)
-  const [filters, setFilters] = useState<Filters>(emptyFilters)
+  const [draftFilters, setDraftFilters] = useState(readFiltersFromUrl)
+  const [filters, setFilters] = useState(readFiltersFromUrl)
   const [bookings, setBookings] = useState<BookingListItem[]>([])
-  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null)
+  const [selectedBookingId, setSelectedBookingId] = useState(
+    () => new URLSearchParams(window.location.search).get('bookingId'),
+  )
   const [details, setDetails] = useState<BookingDetails | null>(null)
   const [statusHistory, setStatusHistory] = useState<BookingStatusHistoryEntry[] | null>(null)
-  const [statusHistoryOpen, setStatusHistoryOpen] = useState(false)
+  const [statusHistoryOpen, setStatusHistoryOpen] = useState(
+    () => new URLSearchParams(window.location.search).get('history') === '1',
+  )
   const [loading, setLoading] = useState(true)
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [statusHistoryLoading, setStatusHistoryLoading] = useState(false)
@@ -96,6 +155,32 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
   const [message, setMessage] = useState('')
   const [acceptingId, setAcceptingId] = useState<string | null>(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [sort, setSort] = useState<Sort>(null)
+  const panelHeadingRef = useRef<HTMLHeadingElement>(null)
+  const detailsId = details?.id
+
+  const sortedBookings = useMemo(() => {
+    if (!sort) return bookings
+    const direction = sort.direction === 'ascending' ? 1 : -1
+    return [...bookings].sort((a, b) => direction * compareBookings(a, b, sort.key))
+  }, [bookings, sort])
+
+  useEffect(() => {
+    if (detailsId) panelHeadingRef.current?.focus()
+  }, [detailsId])
+
+  useEffect(() => {
+    function syncViewWithUrl() {
+      setFilters(readFiltersFromUrl())
+      setDraftFilters(readFiltersFromUrl())
+      const search = new URLSearchParams(window.location.search)
+      setSelectedBookingId(search.get('bookingId'))
+      setStatusHistoryOpen(search.get('history') === '1')
+    }
+
+    window.addEventListener('popstate', syncViewWithUrl)
+    return () => window.removeEventListener('popstate', syncViewWithUrl)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -205,6 +290,11 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    updateRequestUrl({
+      status: draftFilters.status,
+      pickupDate: draftFilters.pickupDate,
+      area: draftFilters.area.trim(),
+    })
     setLoading(true)
     setLoadError('')
     setAcceptanceError('')
@@ -213,6 +303,7 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
   }
 
   function clearFilters() {
+    updateRequestUrl({ status: null, pickupDate: null, area: null })
     setLoading(true)
     setLoadError('')
     setAcceptanceError('')
@@ -222,6 +313,7 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
   }
 
   function openBooking(bookingId: string) {
+    updateRequestUrl({ bookingId, history: null })
     setDetails(null)
     setDetailsLoading(true)
     setDetailsError('')
@@ -233,6 +325,7 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
   }
 
   function closeBooking() {
+    updateRequestUrl({ bookingId: null, history: null })
     setDetails(null)
     setDetailsLoading(false)
     setDetailsError('')
@@ -245,10 +338,12 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
 
   function toggleStatusHistory() {
     if (statusHistoryOpen) {
+      updateRequestUrl({ history: null })
       setStatusHistoryOpen(false)
       return
     }
 
+    updateRequestUrl({ history: '1' })
     setStatusHistory(null)
     setStatusHistoryLoading(true)
     setStatusHistoryError('')
@@ -284,13 +379,43 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
     }
   }
 
+  function toggleSort(key: SortKey) {
+    setSort((current) => {
+      if (current?.key !== key) return { key, direction: 'ascending' }
+      return current.direction === 'ascending' ? { key, direction: 'descending' } : null
+    })
+  }
+
+  function sortState(key: SortKey): SortDirection | 'none' {
+    return sort?.key === key ? sort.direction : 'none'
+  }
+
+  function sortIcon(key: SortKey) {
+    const state = sortState(key)
+    if (state === 'ascending') return <ArrowUp aria-hidden="true" size={16} />
+    if (state === 'descending') return <ArrowDown aria-hidden="true" size={16} />
+    return <ArrowUpDown aria-hidden="true" size={16} />
+  }
+
   const hasActiveFilters = Object.values(filters).some((value) => value.trim() !== '')
 
+  function acceptButton(bookingId: string) {
+    return (
+      <Button
+        disabled={acceptingId === bookingId}
+        type="button"
+        onClick={() => void acceptBooking(bookingId)}
+      >
+        {acceptingId === bookingId ? 'Accepting…' : 'Accept pickup'}
+      </Button>
+    )
+  }
+
   return (
-    <section aria-labelledby="pickup-requests-heading">
+    <section aria-labelledby="pickup-requests-heading" className="requests">
       <h2 id="pickup-requests-heading">Incoming pickup requests</h2>
 
-      <form aria-label="Filter pickup requests" onSubmit={applyFilters}>
+      <form aria-label="Filter pickup requests" className="requests__filters" onSubmit={applyFilters}>
         <label>
           Status
           <select
@@ -323,149 +448,226 @@ export default function CoordinatorBookings({ apiBaseUrl }: CoordinatorBookingsP
           />
         </label>
 
-        <button type="submit">Apply filters</button>
-        <button
-          disabled={!hasActiveFilters && !Object.values(draftFilters).some((value) => value.trim())}
-          type="button"
-          onClick={clearFilters}
-        >
-          Clear filters
-        </button>
+        <div className="requests__filter-actions">
+          <Button type="submit">Apply filters</Button>
+          <Button
+            disabled={!hasActiveFilters && !Object.values(draftFilters).some((value) => value.trim())}
+            type="button"
+            variant="secondary"
+            onClick={clearFilters}
+          >
+            Clear filters
+          </Button>
+        </div>
       </form>
 
       {message && <p className="form-success" role="status">{message}</p>}
       {acceptanceError && <p className="form-error" role="alert">{acceptanceError}</p>}
-      {loading && <p>Loading pickup requests…</p>}
+      {loading && <SkeletonRows label="Loading pickup requests…" rows={5} />}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
 
-      {!loading && !loadError && selectedBookingId && (
-        <section aria-labelledby="pickup-details-heading">
-          <button type="button" onClick={closeBooking}>
-            Back to pickup requests
-          </button>
-          {detailsLoading && <p>Loading pickup details…</p>}
-          {detailsError && <p className="form-error" role="alert">{detailsError}</p>}
-          {details && (
-            <div>
-              <h3 id="pickup-details-heading">Pickup details — {details.reference}</h3>
-              <dl>
-                <dt>Address</dt>
-                <dd>{details.address}</dd>
-                <dt>Suburb</dt>
-                <dd>{details.suburb}</dd>
-                <dt>Access notes</dt>
-                <dd>{details.accessNotes || 'None provided'}</dd>
-                <dt>Pickup date</dt>
-                <dd>{displayDate(details.pickupDate)}</dd>
-                <dt>Time slot</dt>
-                <dd>{details.slot}</dd>
-                <dt>Contact number</dt>
-                <dd>{details.contactNumber}</dd>
-                {details.failureReason && (
-                  <>
-                    <dt>Failure reason</dt>
-                    <dd>{details.failureReason}</dd>
-                    {details.failureNote && (
-                      <>
-                        <dt>Failure note</dt>
-                        <dd>{details.failureNote}</dd>
-                      </>
-                    )}
-                  </>
-                )}
-              </dl>
-              <h4>Items</h4>
-              <ul aria-label="Pickup items">
-                {details.items.map((item, index) => (
-                  <li key={`${details.id}-${index}`}>
-                    {item.sizePreset} — {item.weightKg} kg
-                  </li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                aria-expanded={statusHistoryOpen}
-                aria-controls={`status-history-${details.id}`}
-                onClick={toggleStatusHistory}
-              >
-                {statusHistoryOpen ? 'Hide status history' : 'View status history'}
-              </button>
-              {statusHistoryOpen && (
-                <section id={`status-history-${details.id}`} aria-labelledby="status-history-heading">
-                  <h4 id="status-history-heading">Status history</h4>
-                  {statusHistoryLoading && <p>Loading status history…</p>}
-                  {statusHistoryError && (
-                    <p className="form-error" role="alert">{statusHistoryError}</p>
-                  )}
-                  {!statusHistoryLoading && !statusHistoryError && statusHistory?.length === 0 && (
-                    <p>No status changes recorded.</p>
-                  )}
-                  {!statusHistoryLoading && !statusHistoryError && statusHistory && statusHistory.length > 0 && (
-                    <ol aria-label="Status history">
-                      {statusHistory.map((entry) => (
-                        <li key={entry.id}>
-                          <p><strong>{entry.fromStatus} → {entry.toStatus}</strong></p>
-                          <p>
-                            {entry.changedBy} ·{' '}
-                            <time dateTime={entry.changedAt}>
-                              {displayDateTime(entry.changedAt)}
-                            </time>
-                          </p>
-                          {entry.note && <p>{entry.note}</p>}
+      {!loading && !loadError && (
+        <div className={selectedBookingId ? 'requests__layout requests__layout--panel' : 'requests__layout'}>
+          <div className="requests__list">
+            {bookings.length === 0
+              ? <EmptyState message="No pickups found" />
+              : (
+                <div className="data-table-wrap">
+                  <table aria-label="Pickup requests" className="data-table data-table--stacked">
+                    <thead>
+                      <tr>
+                        {sortableColumns.slice(0, 3).map((column) => (
+                          <th aria-sort={sortState(column.key)} key={column.key} scope="col">
+                            <button
+                              className="data-table__sort"
+                              type="button"
+                              onClick={() => toggleSort(column.key)}
+                            >
+                              {column.label}
+                              {sortIcon(column.key)}
+                            </button>
+                          </th>
+                        ))}
+                        <th scope="col">Time slot</th>
+                        <th aria-sort={sortState('status')} scope="col">
+                          <button
+                            className="data-table__sort"
+                            type="button"
+                            onClick={() => toggleSort('status')}
+                          >
+                            Pickup status
+                            {sortIcon('status')}
+                          </button>
+                        </th>
+                        <th scope="col">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedBookings.map((booking) => (
+                        <tr
+                          className={booking.id === selectedBookingId
+                            ? 'data-table__row data-table__row--selected'
+                            : 'data-table__row'}
+                          key={booking.id}
+                        >
+                          <td data-label="Reference"><strong>{booking.reference}</strong></td>
+                          <td data-label="Area">{booking.suburb}</td>
+                          <td data-label="Pickup date">{displayShortDate(booking.pickupDate)}</td>
+                          <td data-label="Time slot">{booking.slot}</td>
+                          <td data-label="Status">
+                            <StatusBadge status={booking.status} />
+                            {booking.failureReason && (
+                              <p className="data-table__note">Failure reason: {booking.failureReason}</p>
+                            )}
+                          </td>
+                          <td data-label="Actions">
+                            <div className="data-table__actions">
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => openBooking(booking.id)}
+                              >
+                                View details
+                              </Button>
+                              {['Requested', 'Rescheduled'].includes(booking.status)
+                                && acceptButton(booking.id)}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+          </div>
+
+          {selectedBookingId && (
+            <aside aria-labelledby="pickup-details-heading" className="requests__panel">
+              <Card className="requests__panel-card">
+                <header className="requests__panel-header">
+                  <h3 id="pickup-details-heading" ref={panelHeadingRef} tabIndex={-1}>
+                    Pickup details{details && ` — ${details.reference}`}
+                  </h3>
+                  <Button
+                    iconOnlyLabel="Close details"
+                    type="button"
+                    variant="ghost"
+                    onClick={closeBooking}
+                  >
+                    <X aria-hidden="true" size={20} />
+                  </Button>
+                </header>
+                {detailsLoading && <p>Loading pickup details…</p>}
+                {detailsError && <p className="form-error" role="alert">{detailsError}</p>}
+                {details && (
+                  <div className="requests__panel-body">
+                    <dl className="detail-list">
+                      <dt>Status</dt>
+                      <dd><StatusBadge status={details.status} /></dd>
+                      <dt>Address</dt>
+                      <dd>{details.address}</dd>
+                      <dt>Suburb</dt>
+                      <dd>{details.suburb}</dd>
+                      <dt>Access notes</dt>
+                      <dd>{details.accessNotes || 'None provided'}</dd>
+                      <dt>Pickup date</dt>
+                      <dd>{displayDate(details.pickupDate)}</dd>
+                      <dt>Time slot</dt>
+                      <dd>{details.slot}</dd>
+                      <dt>Contact number</dt>
+                      <dd>{details.contactNumber}</dd>
+                      {details.failureReason && (
+                        <>
+                          <dt>Failure reason</dt>
+                          <dd>{details.failureReason}</dd>
+                          {details.failureNote && (
+                            <>
+                              <dt>Failure note</dt>
+                              <dd>{details.failureNote}</dd>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </dl>
+                    <h4>Items</h4>
+                    <ul aria-label="Pickup items" className="requests__items">
+                      {details.items.map((item, index) => (
+                        <li key={`${details.id}-${index}`}>
+                          {item.sizePreset} — {item.weightKg} kg
                         </li>
                       ))}
-                    </ol>
-                  )}
-                </section>
-              )}
-              {['Requested', 'Rescheduled'].includes(details.status) && (
-                <button
-                  disabled={acceptingId === details.id}
-                  type="button"
-                  onClick={() => void acceptBooking(details.id)}
-                >
-                  {acceptingId === details.id ? 'Accepting…' : 'Accept pickup'}
-                </button>
-              )}
-            </div>
-          )}
-        </section>
-      )}
+                    </ul>
 
-      {!loading && !loadError && !selectedBookingId && (
-        bookings.length === 0
-          ? <p>No pickups found</p>
-          : (
-            <ul aria-label="Pickup requests">
-              {bookings.map((booking) => (
-                <li key={booking.id}>
-                  <article>
-                    <h3>{booking.reference}</h3>
-                    <p>{booking.suburb} — {displayDate(booking.pickupDate)}</p>
-                    <p>{booking.slot} · {booking.status}</p>
-                    {booking.failureReason && (
-                      <p>Failure reason: {booking.failureReason}</p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openBooking(booking.id)}
-                    >
-                      View details
-                    </button>
-                    {['Requested', 'Rescheduled'].includes(booking.status) && (
-                      <button
-                        disabled={acceptingId === booking.id}
+                    <div className="requests__panel-actions">
+                      {['Requested', 'Rescheduled'].includes(details.status)
+                        && acceptButton(details.id)}
+                      {details.status === 'Scheduled' && (
+                        <a
+                          className="requests__assign-link"
+                          href={`/coordinator/routes?date=${details.pickupDate}&tab=changes`}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            goToPath(`/coordinator/routes?date=${details.pickupDate}&tab=changes`)
+                          }}
+                        >
+                          Assign to a route
+                        </a>
+                      )}
+                      <Button
+                        aria-controls={`status-history-${details.id}`}
+                        aria-expanded={statusHistoryOpen}
                         type="button"
-                        onClick={() => void acceptBooking(booking.id)}
+                        variant="secondary"
+                        onClick={toggleStatusHistory}
                       >
-                        {acceptingId === booking.id ? 'Accepting…' : 'Accept pickup'}
-                      </button>
+                        {statusHistoryOpen ? 'Hide status history' : 'View status history'}
+                      </Button>
+                    </div>
+
+                    {statusHistoryOpen && (
+                      <section id={`status-history-${details.id}`} aria-labelledby="status-history-heading">
+                        <h4 id="status-history-heading">Status history</h4>
+                        {statusHistoryLoading && <p>Loading status history…</p>}
+                        {statusHistoryError && (
+                          <p className="form-error" role="alert">{statusHistoryError}</p>
+                        )}
+                        {!statusHistoryLoading && !statusHistoryError && statusHistory?.length === 0 && (
+                          <p>No status changes recorded.</p>
+                        )}
+                        {!statusHistoryLoading && !statusHistoryError && statusHistory && statusHistory.length > 0 && (
+                          <RouteTimeline
+                            label="Status history"
+                            items={statusHistory.map((entry, index) => ({
+                              id: entry.id,
+                              complete: true,
+                              active: index === statusHistory.length - 1,
+                              label: (
+                                <div className="requests__history-entry">
+                                  <strong>
+                                    <StatusBadge status={entry.fromStatus} />
+                                    {' → '}
+                                    <StatusBadge status={entry.toStatus} />
+                                  </strong>
+                                  <p>
+                                    {entry.changedBy} ·{' '}
+                                    <time dateTime={entry.changedAt}>
+                                      {displayDateTime(entry.changedAt)}
+                                    </time>
+                                  </p>
+                                  {entry.note && <p>{entry.note}</p>}
+                                </div>
+                              ),
+                            }))}
+                          />
+                        )}
+                      </section>
                     )}
-                  </article>
-                </li>
-              ))}
-            </ul>
-          )
+                  </div>
+                )}
+              </Card>
+            </aside>
+          )}
+        </div>
       )}
     </section>
   )

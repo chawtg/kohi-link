@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DriverShiftManagement from './DriverShiftManagement'
 
@@ -48,8 +48,9 @@ describe('DriverShiftManagement', () => {
       expect(screen.getByLabelText('Vehicle')).toHaveValue('vehicle-1'))
     fireEvent.submit(screen.getByRole('form', { name: 'Set driver shift' }))
 
-    expect(await screen.findByText(/Sam Driver — 09:00 to 17:00 — VAN123/))
-      .toBeInTheDocument()
+    const row = (await screen.findByRole('cell', { name: 'Sam Driver' })).closest('tr')!
+    expect(within(row).getByRole('cell', { name: '09:00 to 17:00' })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: 'VAN123' })).toBeInTheDocument()
     expect(savedShift).toMatchObject({
       driverId: 'driver-1',
       startTime: '09:00',

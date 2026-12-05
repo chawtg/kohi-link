@@ -103,7 +103,7 @@ public static class BookingStatusEmailFormatter
             : $"{slot.Name} ({slot.Start} to {slot.End})";
     }
 
-    private static string? FormatEtaWindow(
+    public static string? FormatEtaWindow(
         DateOnly pickupDate,
         string slotName,
         DateTimeOffset? plannedArrivalAt,

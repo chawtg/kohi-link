@@ -7,6 +7,50 @@ afterEach(() => {
 })
 
 describe('DriverRoute', () => {
+  it('shows only the stop selected by its detail route', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      driverName: 'Sam Driver',
+      pickupDate: '2026-12-15',
+      vehicleRegistration: 'ABC123',
+      stops: [
+        {
+          bookingId: 'booking-1',
+          reference: 'KL-00000001',
+          address: '1 Queen Street',
+          suburb: 'Auckland Central',
+          slot: 'Morning',
+          accessNotes: null,
+          status: 'Assigned',
+          arrivedAt: null,
+          failureReason: null,
+          failureNote: null,
+          items: [{ sizePreset: 'Small', weightKg: 2 }],
+        },
+        {
+          bookingId: 'booking-2',
+          reference: 'KL-00000002',
+          address: '2 Queen Street',
+          suburb: 'Auckland Central',
+          slot: 'Afternoon',
+          accessNotes: null,
+          status: 'Assigned',
+          arrivedAt: null,
+          failureReason: null,
+          failureNote: null,
+          items: [],
+        },
+      ],
+    })))
+    render(<DriverRoute apiBaseUrl="" stopId="booking-1" />)
+
+    expect(await screen.findByRole('heading', { name: 'KL-00000001' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'KL-00000002' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: "Back to today's route" })).toHaveAttribute(
+      'href',
+      '/driver',
+    )
+  })
+
   it('shows all assigned stops in route order with their item details', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
       driverName: 'Sam Driver',
@@ -77,6 +121,14 @@ describe('DriverRoute', () => {
     expect(navigateLinks[1]).toHaveAttribute(
       'href',
       'https://www.google.com/maps/dir/?api=1&destination=1+Queen+Street%2C+Auckland+Central',
+    )
+    expect(screen.getByRole('link', { name: 'openrouteservice' })).toHaveAttribute(
+      'href',
+      'https://openrouteservice.org/',
+    )
+    expect(screen.getByRole('link', { name: 'OpenStreetMap contributors' })).toHaveAttribute(
+      'href',
+      'https://www.openstreetmap.org/copyright',
     )
   })
 

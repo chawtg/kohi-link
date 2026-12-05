@@ -38,7 +38,7 @@ describe('CoordinatorDashboard', () => {
     expect(within(samRoute!).getByText('5 pickups')).toBeInTheDocument()
     expect(within(samRoute!).getByText('2', { selector: 'dd' })).toBeInTheDocument()
     expect(within(samRoute!).getAllByText('1', { selector: 'dd' })).toHaveLength(3)
-    expect(screen.getAllByText(/pickups$/)).toHaveLength(3)
+    expect(screen.getAllByText(/^\d+ pickups$/)).toHaveLength(3)
   })
 
   it('refreshes pickup statuses automatically every 30 seconds', async () => {
@@ -86,5 +86,24 @@ describe('CoordinatorDashboard', () => {
     render(<CoordinatorDashboard apiBaseUrl="" />)
 
     expect(await screen.findByText('No routes today')).toBeInTheDocument()
+  })
+
+  it('summarises attention, failed pickups and routes in progress from the loaded routes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
+      createRoute('route-1', 'Sam Driver', ['Collected', 'Failed', 'Assigned']),
+      createRoute('route-2', 'Alex Driver', ['Assigned', 'Assigned']),
+      createRoute('route-3', 'Jo Driver', ['Collected', 'Collected']),
+    ])))
+    render(<CoordinatorDashboard apiBaseUrl="" />)
+
+    const stats = await screen.findByRole('group', { name: 'Today at a glance' })
+    const value = (label: string) => within(stats).getByText(label).parentElement!
+      .querySelector('strong')!.textContent
+    expect(value('Routes needing attention')).toBe('1')
+    expect(value('Failed pickups')).toBe('1')
+    expect(value('Routes in progress')).toBe('1')
+    const samRoute = screen.getByRole('heading', { name: 'Sam Driver' }).closest('article')!
+    expect(within(samRoute).getByText('2 of 3 stops done')).toBeInTheDocument()
+    expect(within(samRoute).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2')
   })
 })

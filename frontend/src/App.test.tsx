@@ -31,6 +31,7 @@ describe('App', () => {
     render(<App />)
 
     await waitFor(() => expect(window.location.pathname).toBe('/sign-in'))
+    expect(new URLSearchParams(window.location.search).get('returnTo')).toBe('/coordinator')
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
   })
 
@@ -80,9 +81,15 @@ describe('App', () => {
       .mockResolvedValueOnce(Response.json([])))
     render(<App />)
 
+    expect(await screen.findByRole('heading', { name: 'My bookings', level: 1 }))
+      .toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Book a pickup' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: 'New booking' }))
+    expect(await screen.findByRole('heading', { name: 'New booking', level: 1 }))
+      .toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Book a pickup' })).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { name: 'Book a pickup' })).toHaveLength(1)
+    expect(window.location.pathname).toBe('/bookings/new')
   })
 
   it('shows the route dashboard to a signed-in coordinator', async () => {
@@ -101,4 +108,92 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Today’s routes' })).toBeInTheDocument()
     expect(await screen.findByText('No routes today')).toBeInTheDocument()
   })
+
+  it('returns to the requested page after sign-in', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/sign-in?returnTo=%2Fcoordinator%2Frequests%3Fstatus%3DRequested',
+    )
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/auth/me')) return Promise.resolve(new Response(null, { status: 401 }))
+      if (url.endsWith('/api/auth/login')) {
+        return Promise.resolve(Response.json({ role: 'Coordinator' }))
+      }
+      return Promise.resolve(new Response(null, { status: 404 }))
+    }))
+    render(<App />)
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+      target: { value: 'coordinator@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Sign in' }))
+
+    expect(await screen.findByRole('heading', { name: 'Requests', level: 1 }))
+      .toBeInTheDocument()
+    expect(window.location.pathname).toBe('/coordinator/requests')
+    expect(window.location.search).toBe('?status=Requested')
+  })
+
+  const pageRoutes = [
+    { role: 'Customer', path: '/bookings', title: 'My bookings' },
+    { role: 'Customer', path: '/bookings/new', title: 'New booking' },
+    { role: 'Coordinator', path: '/coordinator', title: 'Today' },
+    { role: 'Coordinator', path: '/coordinator/requests', title: 'Requests' },
+    { role: 'Coordinator', path: '/coordinator/routes', title: 'Routes' },
+    { role: 'Coordinator', path: '/coordinator/fleet', title: 'Fleet and shifts' },
+    { role: 'Driver', path: '/driver', title: "Today's route" },
+    { role: 'Driver', path: '/driver/stops/stop-1', title: 'Stop details' },
+  ] as const
+
+  it.each(pageRoutes)('$role can open $path', async ({ role, path, title }) => {
+    window.history.replaceState(null, '', path)
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/auth/me')) return Promise.resolve(Response.json({ role }))
+      return Promise.resolve(new Response(null, { status: 404 }))
+    }))
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: title, level: 1 })).toBeInTheDocument()
+    expect(window.location.pathname).toBe(path)
+  })
+
+  it.each(pageRoutes.flatMap((page) =>
+    (['Customer', 'Coordinator', 'Driver'] as const)
+      .filter((role) => role !== page.role)
+      .map((role) => ({ ...page, role })),
+  ))('$role is blocked from $path', async ({ role, path }) => {
+    window.history.replaceState(null, '', path)
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/auth/me')) return Promise.resolve(Response.json({ role }))
+      return Promise.resolve(new Response(null, { status: 404 }))
+    }))
+
+    render(<App />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("You don't have access to this page.")
+  })
+
+  it.each(['Customer', 'Coordinator', 'Driver'] as const)(
+    '%s can open the shared account page',
+    async (role) => {
+      window.history.replaceState(null, '', '/account')
+      vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/api/auth/me')) return Promise.resolve(Response.json({ role }))
+        return Promise.resolve(new Response(null, { status: 404 }))
+      }))
+
+      render(<App />)
+
+      expect(await screen.findByRole('heading', { name: 'Account', level: 1 }))
+        .toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    },
+  )
 })

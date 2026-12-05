@@ -1,3 +1,4 @@
+import { CircleAlert, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 
 type SignInFormProps = {
@@ -10,6 +11,7 @@ export default function SignInForm({ apiBaseUrl, onSignedIn }: SignInFormProps) 
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
   async function submitSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -42,32 +44,61 @@ export default function SignInForm({ apiBaseUrl, onSignedIn }: SignInFormProps) 
   return (
     <section aria-labelledby="sign-in-heading">
       <h2 id="sign-in-heading">Sign in</h2>
-      <form aria-label="Sign in" noValidate onSubmit={submitSignIn}>
-        <label>
-          Email
-          <input
-            autoComplete="email"
-            inputMode="email"
-            name="email"
-            required
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </label>
-        <label>
-          Password
-          <input
-            autoComplete="current-password"
-            name="password"
-            required
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <button disabled={submitting} type="submit">
+      <form aria-label="Sign in" className="auth-form" noValidate onSubmit={submitSignIn}>
+        <div className="auth-field">
+          <label htmlFor="sign-in-email">Email</label>
+          <div className="auth-field__control">
+            <Mail aria-hidden="true" className="auth-field__icon" size={20} />
+            <input
+              autoCapitalize="none"
+              autoComplete="email"
+              id="sign-in-email"
+              inputMode="email"
+              name="email"
+              required
+              spellCheck={false}
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="auth-field">
+          <label htmlFor="sign-in-password">Password</label>
+          <div className="auth-field__control">
+            <LockKeyhole aria-hidden="true" className="auth-field__icon" size={20} />
+            <input
+              autoComplete="current-password"
+              className="auth-field__input--with-action"
+              id="sign-in-password"
+              name="password"
+              required
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button
+              aria-controls="sign-in-password"
+              aria-label="Show password"
+              aria-pressed={showPassword}
+              className="auth-field__toggle"
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+            >
+              {showPassword
+                ? <EyeOff aria-hidden="true" size={20} />
+                : <Eye aria-hidden="true" size={20} />}
+            </button>
+          </div>
+        </div>
+        {error && (
+          <p className="form-error" role="alert">
+            <CircleAlert aria-hidden="true" size={20} />
+            <span>{error}</span>
+          </p>
+        )}
+        <button aria-busy={submitting} className="auth-submit" disabled={submitting} type="submit">
+          {submitting && <LoaderCircle aria-hidden="true" className="auth-submit__spinner" size={20} />}
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>

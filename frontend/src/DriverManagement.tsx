@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import Button from './ui/Button'
+import EmptyState from './ui/EmptyState'
 
 type Driver = {
   id: string
@@ -118,7 +120,12 @@ export default function DriverManagement({ apiBaseUrl }: DriverManagementProps) 
   return (
     <section aria-labelledby="drivers-heading">
       <h2 id="drivers-heading">Manage drivers</h2>
-      <form aria-label="Create driver account" noValidate onSubmit={submitDriver}>
+      <form
+        aria-label="Create driver account"
+        className="form-card"
+        noValidate
+        onSubmit={submitDriver}
+      >
         <label>
           Full name
           <input
@@ -171,21 +178,34 @@ export default function DriverManagement({ apiBaseUrl }: DriverManagementProps) 
         )}
 
         {formError && <p className="form-error" role="alert">{formError}</p>}
-        <button disabled={submitting} type="submit">
+        <Button disabled={submitting} type="submit">
           {submitting ? 'Creating driver…' : 'Create driver'}
-        </button>
+        </Button>
       </form>
 
       <h3>Driver list</h3>
       {loading && <p>Loading drivers…</p>}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
-      {!loading && !loadError && drivers.length === 0 && <p>No drivers yet.</p>}
+      {!loading && !loadError && drivers.length === 0 && <EmptyState message="No drivers yet." />}
       {drivers.length > 0 && (
-        <ul aria-label="Driver list">
-          {drivers.map((driver) => (
-            <li key={driver.id}>{driver.name} — {driver.email}</li>
-          ))}
-        </ul>
+        <div className="data-table-wrap">
+          <table aria-label="Driver list" className="data-table data-table--stacked">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+              </tr>
+            </thead>
+            <tbody>
+              {drivers.map((driver) => (
+                <tr key={driver.id}>
+                  <td data-label="Name">{driver.name}</td>
+                  <td data-label="Email">{driver.email}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   )

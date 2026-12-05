@@ -1031,6 +1031,12 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
             CustomerId = customerId;
             return Task.FromResult(Bookings);
         }
+
+        public Task<CustomerBookingDetailData?> FindDetailsForCustomerAsync(
+            string customerId,
+            string reference,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<CustomerBookingDetailData?>(null);
     }
 
     public sealed class RecordingAddressGeocoder : IAddressGeocoder

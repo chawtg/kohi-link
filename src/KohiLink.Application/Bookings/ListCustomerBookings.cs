@@ -10,12 +10,34 @@ public sealed record CustomerBookingSummary(
     bool CanCancel = false,
     string? CancellationUnavailableMessage = null,
     bool CanReschedule = false,
-    string? ReschedulingUnavailableMessage = null);
+    string? ReschedulingUnavailableMessage = null,
+    DateTimeOffset? PlannedArrivalAt = null);
+
+public sealed record CustomerBookingDetailData(
+    Booking Booking,
+    DateTimeOffset? PlannedArrivalAt);
+
+public sealed record CustomerBookingDetails(
+    string Reference,
+    DateOnly PickupDate,
+    string Slot,
+    string Status,
+    IReadOnlyList<CoordinatorBookingItem> Items,
+    DateTimeOffset? PlannedArrivalAt,
+    bool CanCancel,
+    string? CancellationUnavailableMessage,
+    bool CanReschedule,
+    string? ReschedulingUnavailableMessage);
 
 public interface ICustomerBookingReader
 {
     Task<IReadOnlyList<CustomerBookingSummary>> ListForCustomerAsync(
         string customerId,
+        CancellationToken cancellationToken);
+
+    Task<CustomerBookingDetailData?> FindDetailsForCustomerAsync(
+        string customerId,
+        string reference,
         CancellationToken cancellationToken);
 }
 
@@ -52,5 +74,52 @@ public sealed class ListCustomerBookingsHandler(
                 };
             })
             .ToArray();
+    }
+}
+
+public sealed class GetCustomerBookingDetailsHandler(
+    ICustomerBookingReader bookingReader,
+    BookingRules rules,
+    TimeProvider timeProvider)
+{
+    public async Task<CustomerBookingDetails?> HandleAsync(
+        string customerId,
+        string reference,
+        CancellationToken cancellationToken)
+    {
+        var data = await bookingReader.FindDetailsForCustomerAsync(
+            customerId,
+            reference,
+            cancellationToken);
+        if (data is null)
+        {
+            return null;
+        }
+
+        var booking = data.Booking;
+        var cancellation = CustomerBookingCancellationPolicy.Evaluate(
+            booking.Status,
+            booking.PickupDate,
+            timeProvider.GetUtcNow(),
+            rules.BookingLeadHours);
+        var rescheduling = CustomerBookingReschedulingPolicy.Evaluate(
+            booking.Status,
+            booking.PickupDate,
+            timeProvider.GetUtcNow(),
+            rules.BookingLeadHours);
+
+        return new CustomerBookingDetails(
+            booking.Reference,
+            booking.PickupDate,
+            booking.Slot,
+            BookingStatusNames.Format(booking.Status),
+            booking.Items
+                .Select(item => new CoordinatorBookingItem(item.SizePreset, item.WeightKg))
+                .ToArray(),
+            data.PlannedArrivalAt,
+            cancellation.CanCancel,
+            cancellation.Message,
+            rescheduling.CanReschedule,
+            rescheduling.Message);
     }
 }

@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import StatusBadge from './ui/StatusBadge'
+import EmptyState from './ui/EmptyState'
+import SkeletonRows from './ui/SkeletonRows'
 
 type CustomerBooking = {
   reference: string
@@ -157,14 +160,15 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
     <section aria-labelledby="my-bookings-heading">
       <h2 id="my-bookings-heading">My bookings</h2>
       <button type="button" disabled={loading} onClick={refreshBookings}>Refresh</button>
-      {loading && <p role="status">Loading bookings…</p>}
+      {loading && <SkeletonRows label="Loading bookings…" />}
       {error && <p role="alert">{error}</p>}
       {cancellationError && <p role="alert">{cancellationError}</p>}
       {reschedulingError && <p role="alert">{reschedulingError}</p>}
       {!loading && !error && bookings.length === 0 && (
-        <p>
-          No bookings yet. <a href="#book-a-pickup">Book a pickup</a>
-        </p>
+        <EmptyState
+          message="No bookings yet."
+          nextAction={<a href="/bookings/new">Book a pickup</a>}
+        />
       )}
       {!loading && !error && bookings.length > 0 && (
         <table aria-label="My bookings">
@@ -183,7 +187,7 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
                 <td>{booking.reference}</td>
                 <td>{formatPickupDate(booking.pickupDate)}</td>
                 <td>{booking.slot}</td>
-                <td>{booking.status}</td>
+                <td><StatusBadge status={booking.status} /></td>
                 <td>
                   {booking.canCancel
                     ? (
