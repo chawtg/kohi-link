@@ -180,6 +180,40 @@ public sealed class EfBookingStore :
                 booking.Reference,
                 booking.PickupDate,
                 booking.Slot,
-                booking.Status))
+                booking.Status,
+                false,
+                null,
+                false,
+                null,
+                _dbContext.RouteStops
+                    .Where(stop => stop.BookingId == booking.Id && stop.IsActive)
+                    .Select(stop => stop.PlannedArrivalAt)
+                    .SingleOrDefault()))
             .ToArrayAsync(cancellationToken);
+
+    public async Task<CustomerBookingDetailData?> FindDetailsForCustomerAsync(
+        string customerId,
+        string reference,
+        CancellationToken cancellationToken)
+    {
+        var booking = await _dbContext.Bookings
+            .AsNoTracking()
+            .Include(candidate => candidate.Items)
+            .SingleOrDefaultAsync(
+                candidate => candidate.CustomerId == customerId
+                    && candidate.Reference == reference,
+                cancellationToken);
+        if (booking is null)
+        {
+            return null;
+        }
+
+        var plannedArrivalAt = await _dbContext.RouteStops
+            .AsNoTracking()
+            .Where(stop => stop.BookingId == booking.Id && stop.IsActive)
+            .Select(stop => stop.PlannedArrivalAt)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return new CustomerBookingDetailData(booking, plannedArrivalAt);
+    }
 }

@@ -1,5 +1,13 @@
+import { CircleAlert, PackageX, Route as RouteIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { getAucklandDate } from './aucklandDate'
+import Avatar from './ui/Avatar'
+import Card from './ui/Card'
+import ProgressBar from './ui/ProgressBar'
+import RouteAttribution from './ui/RouteAttribution'
+import SkeletonRows from './ui/SkeletonRows'
+import StatCard from './ui/StatCard'
+import StatusBadge from './ui/StatusBadge'
 
 type DashboardStop = {
   bookingId: string
@@ -30,6 +38,20 @@ function getStatusCounts(stops: DashboardStop[]): Array<[string, number]> {
     counts.set(stop.status, (counts.get(stop.status) ?? 0) + 1)
   }
   return [...counts]
+}
+
+const finishedStatuses = ['Collected', 'Failed']
+const openStatuses = ['Assigned', 'En route']
+
+function countFinished(stops: DashboardStop[]): number {
+  return stops.filter((stop) => finishedStatuses.includes(stop.status)).length
+}
+
+// Started means at least one stop has moved past Assigned; open means a stop is still to do.
+function isInProgress(route: DashboardRoute): boolean {
+  const started = route.stops.some((stop) => stop.status !== 'Assigned')
+  const open = route.stops.some((stop) => openStatuses.includes(stop.status))
+  return started && open
 }
 
 function displayTime(date: Date): string {
@@ -90,31 +112,63 @@ export default function CoordinatorDashboard({ apiBaseUrl }: CoordinatorDashboar
   return (
     <section className="coordinator-dashboard" aria-labelledby="coordinator-dashboard-heading">
       <header className="coordinator-dashboard__header">
-        <h3 id="coordinator-dashboard-heading">Today’s routes</h3>
+        <h2 id="coordinator-dashboard-heading">Today’s routes</h2>
         <p>Pickup statuses refresh automatically every 30 seconds.</p>
       </header>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {loading && <p role="status">Loading today’s routes…</p>}
+      {loading && <SkeletonRows label="Loading today’s routes…" rows={4} />}
       {!loading && !error && routes.length === 0 && <p>No routes today</p>}
       {lastUpdated && (
         <p className="coordinator-dashboard__updated" role="status" aria-live="polite">
           Last updated at {displayTime(lastUpdated)}
         </p>
       )}
+      {!loading && !error && routes.length > 0 && (
+        <div aria-label="Today at a glance" className="coordinator-dashboard__stats" role="group">
+          <StatCard
+            icon={<CircleAlert size={20} />}
+            label="Routes needing attention"
+            number={routes.filter((route) =>
+              route.stops.some((stop) => stop.status === 'Failed')).length}
+          />
+          <StatCard
+            icon={<PackageX size={20} />}
+            label="Failed pickups"
+            number={routes.reduce((total, route) =>
+              total + route.stops.filter((stop) => stop.status === 'Failed').length, 0)}
+          />
+          <StatCard
+            icon={<RouteIcon size={20} />}
+            label="Routes in progress"
+            number={routes.filter(isInProgress).length}
+          />
+        </div>
+      )}
       <div className="coordinator-dashboard__routes">
         {routes.map((route) => (
-          <article className="coordinator-dashboard__route" key={route.id}>
+          <Card as="article" className="coordinator-dashboard__route" key={route.id}>
             <header>
-              <div>
-                <h4>{route.driverName}</h4>
-                <p>Vehicle {route.vehicleRegistration}</p>
+              <div className="coordinator-dashboard__driver">
+                <Avatar name={route.driverName} />
+                <div>
+                  <h3>{route.driverName}</h3>
+                  <p>Vehicle {route.vehicleRegistration}</p>
+                </div>
               </div>
               <strong>{route.stops.length} {route.stops.length === 1 ? 'pickup' : 'pickups'}</strong>
             </header>
+            <div className="coordinator-dashboard__progress">
+              <ProgressBar
+                label={`${route.driverName} route progress`}
+                max={route.stops.length}
+                value={countFinished(route.stops)}
+              />
+              <p>{countFinished(route.stops)} of {route.stops.length} stops done</p>
+            </div>
             <dl className="coordinator-dashboard__counts" aria-label="Pickup counts by status">
               {getStatusCounts(route.stops).map(([status, count]) => (
                 <div key={status}>
-                  <dt>{status}</dt>
+                  <StatusBadge as="dt" status={status} />
                   <dd>{count}</dd>
                 </div>
               ))}
@@ -131,9 +185,7 @@ export default function CoordinatorDashboard({ apiBaseUrl }: CoordinatorDashboar
                     <strong>{stop.reference}</strong>
                     <span>{stop.suburb}</span>
                   </div>
-                  <span className={`coordinator-dashboard__status coordinator-dashboard__status--${stop.status.toLowerCase().replaceAll(' ', '-')}`}>
-                    {stop.status}
-                  </span>
+                  <StatusBadge status={stop.status} />
                   {stop.status === 'Failed' && (
                     <p className="coordinator-dashboard__failure">
                       Failure reason: {stop.failureReason || 'Reason not provided'}
@@ -143,9 +195,10 @@ export default function CoordinatorDashboard({ apiBaseUrl }: CoordinatorDashboar
                 </li>
               ))}
             </ul>
-          </article>
+          </Card>
         ))}
       </div>
+      <RouteAttribution />
     </section>
   )
 }

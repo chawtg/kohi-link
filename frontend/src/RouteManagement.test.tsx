@@ -66,11 +66,41 @@ const route = {
 }
 const noSuggestion = () => new Response(null, { status: 404 })
 
+async function openTab(name: string) {
+  fireEvent.click(await screen.findByRole('tab', { name }))
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
 })
 
 describe('RouteManagement', () => {
+  it('restores the selected route date from the URL', async () => {
+    window.history.replaceState(null, '', '/coordinator/routes?date=2026-12-15')
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      String(input).includes('/suggestion?')
+        ? Promise.resolve(noSuggestion())
+        : Promise.resolve(Response.json([])))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<RouteManagement apiBaseUrl="" />)
+
+    expect(await screen.findByLabelText('Route pickup date')).toHaveValue('2026-12-15')
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/coordinator/routes/pickups?date=2026-12-15',
+      { credentials: 'include' },
+    )
+
+    fireEvent.change(screen.getByLabelText('Route pickup date'), {
+      target: { value: '2026-12-16' },
+    })
+    expect(window.location.search).toBe('?date=2026-12-16')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/coordinator/routes/pickups?date=2026-12-16',
+      { credentials: 'include' },
+    ))
+  })
+
   it('assigns scheduled pickups in the coordinator-selected order', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json(pickups))
@@ -85,6 +115,7 @@ describe('RouteManagement', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<RouteManagement apiBaseUrl="" />)
 
+    await openTab('Same-day changes')
     const firstPickup = await screen.findByRole('checkbox', { name: /KL-00000001/ })
     const secondPickup = screen.getByRole('checkbox', { name: /KL-00000002/ })
     fireEvent.click(firstPickup)
@@ -123,6 +154,7 @@ describe('RouteManagement', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<RouteManagement apiBaseUrl="" />)
 
+    await openTab('Same-day changes')
     const stopList = await screen.findByRole('list', { name: 'Assigned route stops' })
     fireEvent.click(within(stopList).getByRole('button', { name: 'Move route stop KL-00000002 up' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save stop order' }))
@@ -279,6 +311,7 @@ describe('RouteManagement', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<RouteManagement apiBaseUrl="" />)
 
+    await openTab('Review and approve')
     expect(await screen.findByText('Weight: 2 / 10 kg')).toBeInTheDocument()
     const moveButtons = await screen.findAllByRole('button', { name: 'Move pickup' })
     fireEvent.click(moveButtons[0])
@@ -329,9 +362,16 @@ describe('RouteManagement', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<RouteManagement apiBaseUrl="" />)
 
+    await openTab('Review and approve')
     expect(await screen.findByText('Weight: 12 / 10 kg — Exceeds by 2 kg'))
       .toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: "Approve Sam Driver's route" }))
+
+    // Approving asks for confirmation and says what the driver will see
+    expect(await screen.findByRole('dialog', { name: "Approve Sam Driver's route?" }))
+      .toHaveTextContent('Sam Driver will see this route with 2 stops in the order shown')
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    fireEvent.click(screen.getByRole('button', { name: 'Approve route' }))
 
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('Vehicle capacity exceeded by 2 kg and 0.01 m³.')
@@ -365,7 +405,8 @@ describe('RouteManagement', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The route service returned a stop outside its time window.',
     )
-    const pickupCheckbox = screen.getByRole('checkbox', { name: /KL-00000001/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Assign pickups manually' }))
+    const pickupCheckbox = await screen.findByRole('checkbox', { name: /KL-00000001/ })
     fireEvent.click(pickupCheckbox)
     fireEvent.click(screen.getByRole('button', { name: 'Assign and confirm route' }))
 

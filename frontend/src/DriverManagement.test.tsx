@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DriverManagement from './DriverManagement'
 
@@ -25,7 +25,8 @@ describe('DriverManagement', () => {
     fireEvent.change(screen.getByLabelText(/Temporary password/), { target: { value: 'temp1234' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Create driver account' }))
 
-    expect(await screen.findByText('Sam Driver — sam@example.com')).toBeInTheDocument()
+    const row = (await screen.findByRole('cell', { name: 'Sam Driver' })).closest('tr')!
+    expect(within(row).getByRole('cell', { name: 'sam@example.com' })).toBeInTheDocument()
     expect(fetch).toHaveBeenNthCalledWith(
       2,
       '/api/coordinator/drivers',

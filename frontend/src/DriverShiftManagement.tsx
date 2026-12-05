@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import Button from './ui/Button'
+import EmptyState from './ui/EmptyState'
+import { VanIllustration } from './ui/Illustrations'
 
 type Driver = {
   id: string
@@ -195,7 +198,12 @@ export default function DriverShiftManagement({ apiBaseUrl }: DriverShiftManagem
   return (
     <section aria-labelledby="shifts-heading">
       <h2 id="shifts-heading">Manage driver shifts</h2>
-      <form aria-label="Set driver shift" noValidate onSubmit={submitShift}>
+      <form
+        aria-label="Set driver shift"
+        className="form-card"
+        noValidate
+        onSubmit={submitShift}
+      >
         <label>
           Date
           <input
@@ -285,24 +293,43 @@ export default function DriverShiftManagement({ apiBaseUrl }: DriverShiftManagem
         )}
 
         {formError && <p className="form-error" role="alert">{formError}</p>}
-        <button disabled={submitting || loading || dayLoading} type="submit">
+        <Button disabled={submitting || loading || dayLoading} type="submit">
           {submitting ? 'Saving shift…' : 'Save shift'}
-        </button>
+        </Button>
       </form>
 
       <h3>Drivers working on {date || 'the selected date'}</h3>
       {(loading || dayLoading) && <p>Loading shifts…</p>}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
-      {!loading && !loadError && shifts.length === 0 && <p>No drivers scheduled for this date.</p>}
+      {!loading && !loadError && shifts.length === 0 && (
+        <EmptyState
+          illustration={<VanIllustration />}
+          message="No drivers scheduled for this date."
+        />
+      )}
       {shifts.length > 0 && (
-        <ul aria-label="Scheduled drivers">
-          {shifts.map((shift) => (
-            <li key={shift.driverId}>
-              {shift.driverName} — {shift.startTime.slice(0, 5)} to {shift.endTime.slice(0, 5)}
-              {' — '}{shift.vehicleRegistration}
-            </li>
-          ))}
-        </ul>
+        <div className="data-table-wrap">
+          <table aria-label="Scheduled drivers" className="data-table data-table--stacked">
+            <thead>
+              <tr>
+                <th scope="col">Driver</th>
+                <th scope="col">Shift</th>
+                <th scope="col">Vehicle registration</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shifts.map((shift) => (
+                <tr key={shift.driverId}>
+                  <td data-label="Driver">{shift.driverName}</td>
+                  <td data-label="Shift">
+                    {shift.startTime.slice(0, 5)} to {shift.endTime.slice(0, 5)}
+                  </td>
+                  <td data-label="Vehicle">{shift.vehicleRegistration}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   )

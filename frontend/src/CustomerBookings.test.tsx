@@ -107,7 +107,7 @@ describe('CustomerBookings', () => {
     expect(await screen.findByText('No bookings yet.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Book a pickup' })).toHaveAttribute(
       'href',
-      '#book-a-pickup',
+      '/bookings/new',
     )
   })
 

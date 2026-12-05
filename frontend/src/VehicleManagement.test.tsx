@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import VehicleManagement from './VehicleManagement'
 
@@ -31,7 +31,10 @@ describe('VehicleManagement', () => {
     fireEvent.change(screen.getByLabelText('Cargo volume (m³)'), { target: { value: '6' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Add vehicle' }))
 
-    expect(await screen.findByText(/ABC123 — 800 kg, 6 m³ — Available/)).toBeInTheDocument()
+    const row = (await screen.findByRole('cell', { name: 'ABC123' })).closest('tr')!
+    expect(within(row).getByRole('cell', { name: '800 kg' })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: '6 m³' })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: 'Available' })).toBeInTheDocument()
     expect(fetch).toHaveBeenNthCalledWith(
       2,
       '/api/coordinator/vehicles',
@@ -91,7 +94,9 @@ describe('VehicleManagement', () => {
         }),
       )
     })
-    expect(await screen.findByText(/ABC123 — 1200 kg, 8 m³ — Unavailable/))
-      .toBeInTheDocument()
+    const row = (await screen.findByRole('cell', { name: 'ABC123' })).closest('tr')!
+    expect(within(row).getByRole('cell', { name: '1200 kg' })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: '8 m³' })).toBeInTheDocument()
+    expect(within(row).getByRole('cell', { name: 'Unavailable' })).toBeInTheDocument()
   })
 })

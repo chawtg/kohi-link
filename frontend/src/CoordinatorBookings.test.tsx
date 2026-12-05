@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CoordinatorBookings from './CoordinatorBookings'
 
@@ -23,12 +23,14 @@ const details = {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/coordinator/requests')
   vi.stubGlobal('fetch', vi.fn()
     .mockResolvedValue(Response.json([booking])))
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
 })
 
 describe('CoordinatorBookings', () => {
@@ -55,6 +57,7 @@ describe('CoordinatorBookings', () => {
       '/api/coordinator/bookings?status=Requested&pickupDate=2026-12-15&area=Mount+Eden',
       { credentials: 'include' },
     )
+    expect(window.location.search).toBe('?status=Requested&pickupDate=2026-12-15&area=Mount+Eden')
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
 
     expect(await screen.findByText('KL-12345678')).toBeInTheDocument()
@@ -62,6 +65,41 @@ describe('CoordinatorBookings', () => {
       '/api/coordinator/bookings',
       { credentials: 'include' },
     )
+    expect(window.location.search).toBe('')
+  })
+
+  it('restores request filters from the page URL', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/coordinator/requests?status=Requested&pickupDate=2026-12-15&area=Mount+Eden',
+    )
+    render(<CoordinatorBookings apiBaseUrl="" />)
+
+    expect(await screen.findByText('KL-12345678')).toBeInTheDocument()
+    expect(screen.getByLabelText('Status')).toHaveValue('Requested')
+    expect(screen.getByLabelText('Pickup date')).toHaveValue('2026-12-15')
+    expect(screen.getByLabelText('Area (suburb)')).toHaveValue('Mount Eden')
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/coordinator/bookings?status=Requested&pickupDate=2026-12-15&area=Mount+Eden',
+      { credentials: 'include' },
+    )
+  })
+
+  it('restores request filters when browser history changes the URL', async () => {
+    render(<CoordinatorBookings apiBaseUrl="" />)
+    await screen.findByText('KL-12345678')
+
+    window.history.pushState(null, '', '/coordinator/requests?status=Failed')
+    fireEvent(window, new PopStateEvent('popstate'))
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Status')).toHaveValue('Failed')
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/coordinator/bookings?status=Failed',
+        { credentials: 'include' },
+      )
+    })
   })
 
   it('opens pickup details and displays the contact, access notes, slot, date and item weights', async () => {
@@ -73,12 +111,15 @@ describe('CoordinatorBookings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View details' }))
 
     expect(await screen.findByText('12 Queen Street, Auckland')).toBeInTheDocument()
-    expect(screen.getByText('Call on arrival')).toBeInTheDocument()
-    expect(screen.getByText('15 December 2026')).toBeInTheDocument()
-    expect(screen.getByText('+64210000000')).toBeInTheDocument()
-    expect(screen.getByText('Morning')).toBeInTheDocument()
-    expect(screen.getByText('Small — 1.25 kg')).toBeInTheDocument()
-    expect(screen.getByText('Medium — 7.5 kg')).toBeInTheDocument()
+    expect(window.location.search).toBe('?bookingId=booking-1')
+    // The list stays visible beside the panel, so read the details from the panel
+    const panel = screen.getByRole('complementary')
+    expect(within(panel).getByText('Call on arrival')).toBeInTheDocument()
+    expect(within(panel).getByText('15 December 2026')).toBeInTheDocument()
+    expect(within(panel).getByText('+64210000000')).toBeInTheDocument()
+    expect(within(panel).getByText('Morning')).toBeInTheDocument()
+    expect(within(panel).getByText('Small — 1.25 kg')).toBeInTheDocument()
+    expect(within(panel).getByText('Medium — 7.5 kg')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/api/coordinator/bookings/booking-1',
       { credentials: 'include' },
@@ -129,6 +170,7 @@ describe('CoordinatorBookings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View details' }))
     await screen.findByText('12 Queen Street, Auckland')
     fireEvent.click(screen.getByRole('button', { name: 'View status history' }))
+    expect(window.location.search).toBe('?bookingId=booking-1&history=1')
 
     const statusHistory = await screen.findByRole('list', { name: 'Status history' })
     expect(Array.from(statusHistory.querySelectorAll('li')).map(
@@ -188,5 +230,29 @@ describe('CoordinatorBookings', () => {
       { method: 'POST', credentials: 'include' },
     )
     await waitFor(() => expect(screen.queryByText('KL-12345678')).not.toBeInTheDocument())
+  })
+
+  it('sorts the table by a column and keeps the list visible beside the panel', async () => {
+    const other = { ...booking, id: 'booking-2', reference: 'KL-00000001', suburb: 'Grey Lynn' }
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockResolvedValueOnce(Response.json([booking, other]))
+    fetchMock.mockResolvedValueOnce(Response.json({ ...details, status: 'Scheduled' }))
+    render(<CoordinatorBookings apiBaseUrl="" />)
+
+    await screen.findByText('KL-12345678')
+    const references = () => screen.getAllByRole('row').slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0].textContent)
+    expect(references()).toEqual(['KL-12345678', 'KL-00000001'])
+    fireEvent.click(screen.getByRole('button', { name: 'Reference' }))
+    expect(references()).toEqual(['KL-00000001', 'KL-12345678'])
+    expect(screen.getByRole('columnheader', { name: 'Reference' }))
+      .toHaveAttribute('aria-sort', 'ascending')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'View details' })[0])
+    const panel = await screen.findByRole('complementary')
+    expect(await within(panel).findByText('12 Queen Street, Auckland')).toBeInTheDocument()
+    expect(references()).toHaveLength(2)
+    expect(within(panel).getByRole('link', { name: 'Assign to a route' }))
+      .toHaveAttribute('href', '/coordinator/routes?date=2026-12-15&tab=changes')
   })
 })

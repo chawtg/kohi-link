@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import SuccessNotice from './ui/SuccessNotice'
 
 type RegistrationErrors = Record<string, string[]>
 
@@ -155,7 +156,7 @@ export default function RegistrationForm() {
         {errors.password && <p className="field-error" id="password-error">{errors.password[0]}</p>}
 
         {formError && <p className="form-error" role="alert">{formError}</p>}
-        {success && <p className="form-success" role="status">{success}</p>}
+        {success && <SuccessNotice>{success}</SuccessNotice>}
         <button disabled={submitting} type="submit">
           {submitting ? 'Creating account…' : 'Create account'}
         </button>

@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import Button from './ui/Button'
+import EmptyState from './ui/EmptyState'
+import { VanIllustration } from './ui/Illustrations'
 
 type Vehicle = {
   id: string
@@ -166,6 +169,7 @@ export default function VehicleManagement({ apiBaseUrl }: VehicleManagementProps
       <h2 id="vehicles-heading">Manage vehicles</h2>
       <form
         aria-label={editingVehicleId ? 'Edit vehicle' : 'Add vehicle'}
+        className="form-card"
         noValidate
         onSubmit={submitVehicle}
       >
@@ -234,32 +238,59 @@ export default function VehicleManagement({ apiBaseUrl }: VehicleManagementProps
         )}
 
         {formError && <p className="form-error" role="alert">{formError}</p>}
-        <button disabled={submitting} type="submit">
-          {submitting ? 'Saving vehicle…' : editingVehicleId ? 'Save vehicle' : 'Add vehicle'}
-        </button>
-        {editingVehicleId && (
-          <button disabled={submitting} type="button" onClick={cancelEdit}>
-            Cancel edit
-          </button>
-        )}
+        <div className="form-card__actions">
+          <Button disabled={submitting} type="submit">
+            {submitting ? 'Saving vehicle…' : editingVehicleId ? 'Save vehicle' : 'Add vehicle'}
+          </Button>
+          {editingVehicleId && (
+            <Button disabled={submitting} type="button" variant="secondary" onClick={cancelEdit}>
+              Cancel edit
+            </Button>
+          )}
+        </div>
       </form>
 
       <h3>Vehicle list</h3>
       {loading && <p>Loading vehicles…</p>}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
-      {!loading && !loadError && vehicles.length === 0 && <p>No vehicles yet.</p>}
+      {!loading && !loadError && vehicles.length === 0 && <EmptyState illustration={<VanIllustration />} message="No vehicles yet." />}
       {vehicles.length > 0 && (
-        <ul aria-label="Vehicle list">
-          {vehicles.map((vehicle) => (
-            <li key={vehicle.id}>
-              {vehicle.registration} — {vehicle.maxLoadKg} kg, {vehicle.cargoVolumeM3} m³ —{' '}
-              {vehicle.isAvailable ? 'Available' : 'Unavailable'}{' '}
-              <button type="button" onClick={() => editVehicle(vehicle)}>
-                Edit {vehicle.registration}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="data-table-wrap">
+          <table aria-label="Vehicle list" className="data-table data-table--stacked">
+            <thead>
+              <tr>
+                <th scope="col">Registration</th>
+                <th scope="col">Maximum load</th>
+                <th scope="col">Cargo volume</th>
+                <th scope="col">Availability</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vehicles.map((vehicle) => (
+                <tr key={vehicle.id}>
+                  <td data-label="Registration"><strong>{vehicle.registration}</strong></td>
+                  <td data-label="Maximum load">{vehicle.maxLoadKg} kg</td>
+                  <td data-label="Cargo volume">{vehicle.cargoVolumeM3} m³</td>
+                  <td data-label="Availability">
+                    <span
+                      className={vehicle.isAvailable
+                        ? 'availability availability--yes'
+                        : 'availability availability--no'}
+                    >
+                      {vehicle.isAvailable ? 'Available' : 'Unavailable'}
+                    </span>
+                  </td>
+                  <td data-label="Actions">
+                    <Button type="button" variant="secondary" onClick={() => editVehicle(vehicle)}>
+                      Edit {vehicle.registration}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   )

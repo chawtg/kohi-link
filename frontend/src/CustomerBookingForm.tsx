@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import SuccessNotice from './ui/SuccessNotice'
 
 type BookingItemFields = {
   sizePreset: string
@@ -317,9 +318,9 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
 
         {formError && <p className="form-error" role="alert">{formError}</p>}
         {bookingReference && (
-          <p className="form-success" role="status">
+          <SuccessNotice>
             Pickup requested. Booking reference: <strong>{bookingReference}</strong>
-          </p>
+          </SuccessNotice>
         )}
         <button disabled={submitting} type="submit">
           {submitting ? 'Submitting booking…' : 'Book pickup'}
