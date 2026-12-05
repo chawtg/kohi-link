@@ -170,13 +170,21 @@ export default function App() {
 
   useEffect(() => {
     if (!sessionChecked) return
+    const currentLocation =
+      `${window.location.pathname}${window.location.search}${window.location.hash}`
+    if (currentLocation !== location) return
+
     const path = currentPath(location)
 
     if (!role) {
       if (path === '/sign-in' || path === '/register') return
       const requestedUrl = new URL(location, window.location.origin)
       const requestedPath = `${path}${requestedUrl.search}${requestedUrl.hash}`
-      navigate(`/sign-in?returnTo=${encodeURIComponent(requestedPath)}`, true)
+      window.history.replaceState(
+        null,
+        '',
+        `/sign-in?returnTo=${encodeURIComponent(requestedPath)}`,
+      )
       return
     }
 
@@ -184,9 +192,9 @@ export default function App() {
       const legacyPath = path === '/'
         ? legacyPathFromHash(role, new URL(location, window.location.origin).hash)
         : null
-      navigate(legacyPath ?? homePaths[role], true)
+      window.history.replaceState(null, '', legacyPath ?? homePaths[role])
     }
-  }, [location, navigate, role, sessionChecked])
+  }, [location, role, sessionChecked])
 
   function navigateToView(nextView: 'sign-in' | 'register') {
     const query = returnToPath(window.location.href)
