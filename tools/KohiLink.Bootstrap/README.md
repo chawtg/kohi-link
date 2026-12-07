@@ -10,11 +10,14 @@ dotnet run --project tools/KohiLink.Bootstrap
 Before running it, provide the database connection string as the
 `ConnectionStrings__Default` environment variable. Do not put credentials in
 the command, a checked-in file, or shell history. In deployment, set it through
-the platform's secret manager. For a local macOS zsh session, enter it at a
-hidden prompt:
+the platform's secret manager. For a local terminal, enter it at a hidden
+prompt. The terminal does not display the connection string while you type or
+paste it:
 
-```zsh
-read -s "ConnectionStrings__Default?Database connection string: "
+```bash
+printf 'Neon direct .NET/Npgsql connection string (input hidden): '
+read -r -s ConnectionStrings__Default
+printf '\n'
 export ConnectionStrings__Default
 dotnet run --project tools/KohiLink.Bootstrap
 unset ConnectionStrings__Default
