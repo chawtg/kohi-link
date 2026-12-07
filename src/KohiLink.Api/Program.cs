@@ -4,6 +4,9 @@ using KohiLink.Application.Bookings;
 using KohiLink.Application.Fleet;
 using KohiLink.Application.Routing;
 using KohiLink.Infrastructure;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -47,6 +50,15 @@ var routePlanningRules = builder.Configuration
 builder.Services.AddSingleton(routePlanningRules);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddKohiLinkInfrastructure(builder.Configuration);
+if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.ConfigureApplicationCookie(options =>
+    {
+        options.Cookie.SameSite = SameSiteMode.None;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    });
+}
+
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy
