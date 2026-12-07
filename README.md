@@ -1,7 +1,6 @@
 # KohiLink
 
-Pickup booking and route planning for a single logistics company serving
-Auckland, New Zealand.
+A logistics management platform for pickup booking, operations coordination and route optimisation in the Auckland region, New Zealand.
 
 [![CI](https://github.com/chawtg/kohi-link/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chawtg/kohi-link/actions/workflows/ci.yml)
 ![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)
@@ -22,7 +21,7 @@ Auckland, New Zealand.
 
 ## Live demo
 
-[Open the KohiLink demo](https://kohi-link-sandbox.pages.dev/). It uses
+[Open the KohiLink demo](https://kohi-link-demo.pages.dev/). It uses
 synthetic demo data, and the API may take a short time to wake after inactivity.
 
 ### Demo-only Coordinator access
@@ -30,17 +29,16 @@ synthetic demo data, and the API may take a short time to wake after inactivity.
 - **Username:** `demo.admin@example.com`
 - **Password:** `demo.admin`
 
-This is a shared Coordinator account for the sandbox only. Anyone can modify
+This is a shared Coordinator account for the demo only. Anyone can modify
 the demo data, and it may be reset. Do not enter real or personal information.
 These credentials are intentionally public and must not be used for production
 or any other account.
 
 ## The problem and the solution
 
+Logistics companies need an efficient way to manage customer pickup requests while coordinating vehicle capacity, driver availability and pickup time windows. KohiLink addresses this challenge by bringing customer bookings, operational planning and driver updates together in one role-based application. It is currently designed to support logistics operations across the Auckland region, New Zealand.
 
-Small logistics teams need an efficient way to manage customer pickup requests while coordinating vehicle capacity, driver availability and pickup time windows. KohiLink addresses this challenge by bringing customer bookings, coordinator planning and driver updates together in a single role-based web application.
-
-Coordinators can organise pickup routes manually or request automated route suggestions. They can then review and approve the proposed routes before assigning them to drivers. The application is designed for operations within the Auckland area and follows the pickup rules defined in the project requirements.
+Coordinators can organise pickup routes manually or request automated route suggestions. They can review, adjust and approve proposed routes before assigning them to drivers. The application follows the pickup rules and business requirements documented for the project.
 
 ## Key features
 
