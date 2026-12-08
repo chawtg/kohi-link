@@ -2,15 +2,34 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CustomerBookingForm from './CustomerBookingForm'
 
+const bookingOptions = {
+  minItemWeightKg: 0.1,
+  maxItemWeightKg: 30,
+  sizePresets: [
+    { name: 'Small', maxLengthCm: 30, maxWidthCm: 20, maxHeightCm: 15 },
+    { name: 'Medium', maxLengthCm: 40, maxWidthCm: 30, maxHeightCm: 25 },
+    { name: 'Large', maxLengthCm: 60, maxWidthCm: 40, maxHeightCm: 40 },
+    { name: 'ExtraLarge', maxLengthCm: 70, maxWidthCm: 45, maxHeightCm: 45 },
+  ],
+}
+
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn())
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('/api/bookings/config')) {
+      return Promise.resolve(Response.json(bookingOptions))
+    }
+    return Promise.resolve(Response.json({ reference: 'KL-12345678' }, { status: 201 }))
+  }))
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function fillBookingDetails() {
+async function fillBookingDetails() {
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+  await screen.findByRole('option', { name: 'Small — 30 × 20 × 15 cm' })
   fireEvent.change(screen.getByLabelText('Pickup address'), {
     target: { value: '12 Queen Street, Auckland' },
   })
@@ -19,16 +38,15 @@ function fillBookingDetails() {
   })
   fireEvent.change(screen.getByLabelText('Pickup slot'), { target: { value: 'Morning' } })
   fireEvent.change(screen.getByLabelText('Contact number'), { target: { value: '+64210000000' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
   fireEvent.change(screen.getByLabelText('Size preset'), { target: { value: 'Small' } })
+}
+
+function expectBookingNotSubmitted() {
+  expect(fetch).not.toHaveBeenCalledWith('/api/bookings', expect.anything())
 }
 
 describe('CustomerBookingForm', () => {
   it('submits a valid pickup and displays the booking reference', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json(
-      { reference: 'KL-12345678', status: 'Requested' },
-      { status: 201 },
-    ))
     render(<CustomerBookingForm apiBaseUrl="" />)
     expect(screen.getByRole('link', { name: 'openrouteservice' })).toHaveAttribute(
       'href',
@@ -38,7 +56,7 @@ describe('CustomerBookingForm', () => {
       'href',
       'https://www.openstreetmap.org/copyright',
     )
-    fillBookingDetails()
+    await fillBookingDetails()
     fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '30' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
 
@@ -53,18 +71,43 @@ describe('CustomerBookingForm', () => {
     )
   })
 
-  it('rejects weights above 30 kg before submitting', () => {
+  it('shows preset dimensions from booking configuration', async () => {
     render(<CustomerBookingForm apiBaseUrl="" />)
-    fillBookingDetails()
-    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '30.1' } })
-    fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
 
-    expect(screen.getByText('Maximum weight per item is 30 kg')).toBeInTheDocument()
-    expect(fetch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(await screen.findByRole('option', { name: 'Extra Large — 70 × 45 × 45 cm' }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Size preset' })).toBeInstanceOf(
+      HTMLSelectElement,
+    )
+    expect(screen.getByText('Maximum 30 kg per item')).toBeInTheDocument()
   })
 
-  it('requires a slot and at least one item', () => {
+  it('rejects weights above 30 kg before submitting', async () => {
     render(<CustomerBookingForm apiBaseUrl="" />)
+    await fillBookingDetails()
+    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '30.1' } })
+    expect(screen.getByText('Weight cannot be more than 30 kg per item.')).toBeInTheDocument()
+    fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
+
+    expectBookingNotSubmitted()
+  })
+
+  it('rejects zero weight before submitting', async () => {
+    render(<CustomerBookingForm apiBaseUrl="" />)
+    await fillBookingDetails()
+    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '0' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
+
+    expect(screen.getByText('Enter an item weight from 0.1 to 30 kg.')).toBeInTheDocument()
+    expectBookingNotSubmitted()
+  })
+
+  it('requires a slot and at least one item', async () => {
+    render(<CustomerBookingForm apiBaseUrl="" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    await screen.findByRole('option', { name: 'Small — 30 × 20 × 15 cm' })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove item' }))
     fireEvent.change(screen.getByLabelText('Pickup address'), {
       target: { value: '12 Queen Street, Auckland' },
     })
@@ -76,13 +119,15 @@ describe('CustomerBookingForm', () => {
 
     expect(screen.getByText('Choose morning or afternoon', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('A booking must include 1 to 20 items.')).toBeInTheDocument()
-    expect(fetch).not.toHaveBeenCalled()
+    expectBookingNotSubmitted()
   })
 
-  it('prevents adding a 21st item and states the booking limit', () => {
+  it('prevents adding a 21st item and states the booking limit', async () => {
     render(<CustomerBookingForm apiBaseUrl="" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    await screen.findByRole('option', { name: 'Small — 30 × 20 × 15 cm' })
 
-    for (let count = 0; count < 20; count++) {
+    for (let count = 0; count < 19; count++) {
       fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
     }
 
@@ -92,12 +137,16 @@ describe('CustomerBookingForm', () => {
   })
 
   it('shows an address lookup error returned by the API', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json(
-      { errors: { address: ['Pickups are only available in Auckland.'] } },
-      { status: 400 },
-    ))
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bookings/config')) return Promise.resolve(Response.json(bookingOptions))
+      return Promise.resolve(Response.json(
+        { errors: { address: ['Pickups are only available in Auckland.'] } },
+        { status: 400 },
+      ))
+    })
     render(<CustomerBookingForm apiBaseUrl="" />)
-    fillBookingDetails()
+    await fillBookingDetails()
     fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '1' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
 

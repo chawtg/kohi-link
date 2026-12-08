@@ -58,12 +58,6 @@ function NavigationIconView({ name }: { name: NavigationIcon }) {
         <circle cx="18" cy="18" r="2" />
       </>
     ),
-    account: (
-      <>
-        <circle cx="12" cy="8" r="3" />
-        <path d="M5 20a7 7 0 0 1 14 0" />
-      </>
-    ),
   }[name]
 
   return (
@@ -236,9 +230,6 @@ export default function AppShell({
                 <h2>Account</h2>
                 <p>Signed in as a {role.toLowerCase()}.</p>
               </div>
-              <button disabled={signingOut} type="button" onClick={onSignOut}>
-                {signingOut ? 'Signing out…' : 'Sign out'}
-              </button>
             </section>
           )}
         </main>

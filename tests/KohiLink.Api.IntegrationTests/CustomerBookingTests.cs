@@ -54,6 +54,42 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         Assert.Equal("Requested", result?.Status);
         Assert.Equal(BookingStatus.Requested, _factory.Store.Booking?.Status);
         Assert.Equal("customer-test-id", _factory.Store.Booking?.CustomerId);
+        var item = Assert.Single(_factory.Store.Booking!.Items);
+        Assert.Equal(30, item.LengthCm);
+        Assert.Equal(20, item.WidthCm);
+        Assert.Equal(15, item.HeightCm);
+    }
+
+    [Fact]
+    public async Task GetBookingConfiguration_CustomerReceivesConfiguredLimitsAndDimensions()
+    {
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.GetAsync("/api/bookings/config");
+        var configuration = await response.Content.ReadFromJsonAsync<BookingConfigurationResponse>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0.1m, configuration?.MinItemWeightKg);
+        Assert.Equal(30m, configuration?.MaxItemWeightKg);
+        Assert.Equal(
+            [
+                new BookingSizePresetResponse("Small", 30, 20, 15),
+                new BookingSizePresetResponse("Medium", 40, 30, 25),
+                new BookingSizePresetResponse("Large", 60, 40, 40),
+                new BookingSizePresetResponse("ExtraLarge", 70, 45, 45)
+            ],
+            configuration?.SizePresets);
+    }
+
+    [Fact]
+    public async Task GetBookingConfiguration_AnonymousRequest_ReturnsUnauthorised()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/bookings/config");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -94,6 +130,24 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(
             "Maximum weight per item is 30 kg",
+            body.RootElement.GetProperty("errors").GetProperty("items[0]")[0].GetString());
+        Assert.Null(_factory.Store.Booking);
+    }
+
+    [Fact]
+    public async Task CreateBooking_ZeroWeight_ReturnsValidationProblem()
+    {
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/bookings",
+            ValidRequest with { Items = [new BookingItemInput("Small", 0m)] });
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            "Minimum weight per item is 0.1 kg.",
             body.RootElement.GetProperty("errors").GetProperty("items[0]")[0].GetString());
         Assert.Null(_factory.Store.Booking);
     }

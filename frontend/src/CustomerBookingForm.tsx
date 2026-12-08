@@ -1,9 +1,22 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import SuccessNotice from './ui/SuccessNotice'
 
 type BookingItemFields = {
   sizePreset: string
   weightKg: string
+}
+
+type BookingSizePreset = {
+  name: string
+  maxLengthCm: number
+  maxWidthCm: number
+  maxHeightCm: number
+}
+
+type BookingOptions = {
+  minItemWeightKg: number
+  maxItemWeightKg: number
+  sizePresets: BookingSizePreset[]
 }
 
 type BookingFields = {
@@ -20,6 +33,33 @@ type CustomerBookingFormProps = {
   apiBaseUrl: string
 }
 
+function isBookingSizePreset(value: unknown): value is BookingSizePreset {
+  if (!value || typeof value !== 'object') return false
+  const preset = value as Record<string, unknown>
+  return typeof preset.name === 'string'
+    && preset.name.length > 0
+    && Number.isInteger(preset.maxLengthCm)
+    && Number(preset.maxLengthCm) > 0
+    && Number.isInteger(preset.maxWidthCm)
+    && Number(preset.maxWidthCm) > 0
+    && Number.isInteger(preset.maxHeightCm)
+    && Number(preset.maxHeightCm) > 0
+}
+
+function isBookingOptions(value: unknown): value is BookingOptions {
+  if (!value || typeof value !== 'object') return false
+  const options = value as Record<string, unknown>
+  return typeof options.minItemWeightKg === 'number'
+    && Number.isFinite(options.minItemWeightKg)
+    && options.minItemWeightKg > 0
+    && typeof options.maxItemWeightKg === 'number'
+    && Number.isFinite(options.maxItemWeightKg)
+    && options.maxItemWeightKg >= options.minItemWeightKg
+    && Array.isArray(options.sizePresets)
+    && options.sizePresets.length > 0
+    && options.sizePresets.every(isBookingSizePreset)
+}
+
 const emptyFields: BookingFields = {
   address: '',
   accessNotes: '',
@@ -28,8 +68,11 @@ const emptyFields: BookingFields = {
   contactNumber: '',
 }
 
-const sizePresets = ['Small', 'Medium', 'Large', 'ExtraLarge']
 const maximumItems = 20
+
+function formatPresetName(name: string) {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+}
 
 function minimumPickupDate(now = new Date()) {
   const deadline = new Date(now.getTime() + 48 * 60 * 60 * 1000)
@@ -59,10 +102,31 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
   const [fields, setFields] = useState(emptyFields)
   const [items, setItems] = useState<BookingItemFields[]>([])
   const [errors, setErrors] = useState<BookingErrors>({})
+  const [bookingOptions, setBookingOptions] = useState<BookingOptions | null>(null)
+  const [bookingOptionsError, setBookingOptionsError] = useState('')
   const [formError, setFormError] = useState('')
   const [bookingReference, setBookingReference] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const minDate = minimumPickupDate()
+
+  useEffect(() => {
+    let active = true
+    fetch(`${apiBaseUrlProp}/api/bookings/config`, { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Booking configuration request failed.')
+        const options: unknown = await response.json()
+        if (!isBookingOptions(options)) throw new Error('Booking configuration is invalid.')
+        if (active) setBookingOptions(options)
+      })
+      .catch(() => {
+        if (active) {
+          setBookingOptionsError('Booking options could not be loaded. Refresh the page to try again.')
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [apiBaseUrlProp])
 
   function updateField(field: keyof BookingFields, value: string) {
     setFields((current) => ({ ...current, [field]: value }))
@@ -104,7 +168,7 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
     setBookingReference('')
   }
 
-  function validate(): BookingErrors {
+  function validate(options: BookingOptions): BookingErrors {
     const validationErrors: BookingErrors = {}
     if (!fields.address.trim()) validationErrors.address = ['Enter a pickup address.']
     if (!fields.contactNumber.trim()) validationErrors.contactNumber = ['Enter a contact number.']
@@ -121,11 +185,15 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
     items.forEach((item, index) => {
       const itemErrors: string[] = []
       const weight = Number(item.weightKg)
-      if (!sizePresets.includes(item.sizePreset)) itemErrors.push('Choose a valid size preset.')
-      if (!item.weightKg || !Number.isFinite(weight) || weight < 0.1) {
-        itemErrors.push('Enter an item weight from 0.1 to 30 kg.')
-      } else if (weight > 30) {
-        itemErrors.push('Maximum weight per item is 30 kg')
+      if (!options.sizePresets.some((preset) => preset.name === item.sizePreset)) {
+        itemErrors.push('Choose a valid size preset.')
+      }
+      if (!item.weightKg || !Number.isFinite(weight) || weight < options.minItemWeightKg) {
+        itemErrors.push(
+          `Enter an item weight from ${options.minItemWeightKg} to ${options.maxItemWeightKg} kg.`,
+        )
+      } else if (weight > options.maxItemWeightKg) {
+        itemErrors.push(`Weight cannot be more than ${options.maxItemWeightKg} kg per item.`)
       }
       if (itemErrors.length > 0) validationErrors[`items[${index}]`] = itemErrors
     })
@@ -138,7 +206,9 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
     setFormError('')
     setBookingReference('')
 
-    const validationErrors = validate()
+    if (!bookingOptions) return
+
+    const validationErrors = validate(bookingOptions)
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
       return
@@ -271,8 +341,21 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
         <fieldset>
           <legend>Items to collect</legend>
           {errors.items && <p className="field-error">{errors.items[0]}</p>}
+          {bookingOptionsError && <p className="form-error" role="alert">{bookingOptionsError}</p>}
+          {!bookingOptions && !bookingOptionsError && (
+            <p role="status">Loading booking options…</p>
+          )}
           {items.map((item, index) => {
-            const itemError = errors[`items[${index}]`]
+            const enteredWeight = Number(item.weightKg)
+            const exceededWeightLimit = bookingOptions !== null
+              && item.weightKg !== ''
+              && Number.isFinite(enteredWeight)
+              && enteredWeight > bookingOptions.maxItemWeightKg
+            const itemError = exceededWeightLimit && bookingOptions
+              ? `Weight cannot be more than ${bookingOptions.maxItemWeightKg} kg per item.`
+              : errors[`items[${index}]`]?.[0]
+            const weightHelpId = `booking-item-${index}-weight-help`
+            const weightErrorId = `booking-item-${index}-weight-error`
             return (
               <fieldset key={index}>
                 <legend>Item {index + 1}</legend>
@@ -285,17 +368,23 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
                     onChange={(event) => updateItem(index, 'sizePreset', event.target.value)}
                   >
                     <option value="">Choose a size</option>
-                    {sizePresets.map((preset) => (
-                      <option key={preset} value={preset}>{preset === 'ExtraLarge' ? 'Extra large' : preset}</option>
+                    {bookingOptions?.sizePresets.map((preset) => (
+                      <option key={preset.name} value={preset.name}>
+                        {formatPresetName(preset.name)} — {preset.maxLengthCm} × {preset.maxWidthCm} × {preset.maxHeightCm} cm
+                      </option>
                     ))}
                   </select>
                 </label>
                 <label>
                   Weight (kg)
                   <input
+                    aria-describedby={itemError
+                      ? `${weightHelpId} ${weightErrorId}`
+                      : weightHelpId}
+                    aria-invalid={Boolean(itemError)}
                     name={`items[${index}].weightKg`}
-                    min="0.1"
-                    max="30"
+                    min={bookingOptions?.minItemWeightKg}
+                    max={bookingOptions?.maxItemWeightKg}
                     step="0.1"
                     required
                     type="number"
@@ -303,7 +392,14 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
                     onChange={(event) => updateItem(index, 'weightKg', event.target.value)}
                   />
                 </label>
-                {itemError && <p className="field-error">{itemError[0]}</p>}
+                {bookingOptions && (
+                  <p className="ui-form-field__helper" id={weightHelpId}>
+                    Maximum {bookingOptions.maxItemWeightKg} kg per item
+                  </p>
+                )}
+                {itemError && (
+                  <p className="field-error" id={weightErrorId}>{itemError}</p>
+                )}
                 <button type="button" onClick={() => removeItem(index)}>Remove item</button>
               </fieldset>
             )
@@ -322,7 +418,7 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
             Pickup requested. Booking reference: <strong>{bookingReference}</strong>
           </SuccessNotice>
         )}
-        <button disabled={submitting} type="submit">
+        <button disabled={submitting || !bookingOptions} type="submit">
           {submitting ? 'Submitting booking…' : 'Book pickup'}
         </button>
       </form>
