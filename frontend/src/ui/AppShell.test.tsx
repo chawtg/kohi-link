@@ -34,15 +34,18 @@ describe('AppShell', () => {
   })
 
   it('keeps role navigation within the five-item limit', () => {
-    expect(navItemsByRole.Customer).toHaveLength(3)
+    expect(navItemsByRole.Customer).toHaveLength(2)
+    expect(navItemsByRole.Customer.map(({ path }) => path)).toEqual([
+      '/bookings',
+      '/bookings/new',
+    ])
     expect(navItemsByRole.Coordinator.map(({ path }) => path)).toEqual([
       '/coordinator',
       '/coordinator/requests',
       '/coordinator/routes',
       '/coordinator/fleet',
-      '/account',
     ])
-    expect(navItemsByRole.Driver.map(({ path }) => path)).toEqual(['/driver', '/account'])
+    expect(navItemsByRole.Driver.map(({ path }) => path)).toEqual(['/driver'])
   })
 
   it('opens the coordinator navigation drawer on request', () => {
@@ -73,7 +76,7 @@ describe('AppShell', () => {
     )
   })
 
-  it('shows the driver route and account tabs', () => {
+  it('shows the driver route tab without an Account tab', () => {
     render(
       <AppShell
         role="Driver"
@@ -90,8 +93,39 @@ describe('AppShell', () => {
 
     const navigation = screen.getByRole('navigation', { name: 'Primary' })
     expect(navigation).toHaveTextContent("Today's route")
-    expect(navigation).toHaveTextContent('Account')
+    expect(screen.queryByRole('link', { name: 'Account' })).not.toBeInTheDocument()
   })
+
+  it.each(['Customer', 'Coordinator', 'Driver'] as const)(
+    '%s has one sign-out control in the account menu',
+    (role) => {
+      const onSignOut = vi.fn()
+      render(
+        <AppShell
+          role={role}
+          activePath="/account"
+          homePath="/"
+          pageTitle="Account"
+          showAccountPage
+          signingOut={false}
+          onNavigate={vi.fn()}
+          onSignOut={onSignOut}
+        >
+          <p>Account content</p>
+        </AppShell>,
+      )
+
+      expect(screen.getByText(`Signed in as a ${role.toLowerCase()}.`)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Account' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByText(role, { selector: 'strong' }))
+
+      const signOutButton = screen.getByRole('button', { name: 'Sign out from account menu' })
+      expect(screen.getAllByRole('button', { name: 'Sign out from account menu' })).toHaveLength(1)
+      fireEvent.click(signOutButton)
+      expect(onSignOut).toHaveBeenCalledOnce()
+    },
+  )
 
   it('navigates through the callback without a full page load', () => {
     const onNavigate = vi.fn()

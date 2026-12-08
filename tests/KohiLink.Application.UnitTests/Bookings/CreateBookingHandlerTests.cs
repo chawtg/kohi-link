@@ -16,8 +16,11 @@ public sealed class CreateBookingHandlerTests
         Assert.True(result.Succeeded);
         Assert.StartsWith("KL-", result.Reference);
         Assert.Equal(BookingStatus.Requested, store.Booking?.Status);
-        Assert.Equal(30m, Assert.Single(store.Booking!.Items).WeightKg);
-        Assert.Equal(30, store.Booking.Items.Single().LengthCm);
+        var item = Assert.Single(store.Booking!.Items);
+        Assert.Equal(30m, item.WeightKg);
+        Assert.Equal(30, item.LengthCm);
+        Assert.Equal(20, item.WidthCm);
+        Assert.Equal(15, item.HeightCm);
         Assert.Equal(174.7633, store.Booking.Longitude, 3);
     }
 
@@ -34,6 +37,23 @@ public sealed class CreateBookingHandlerTests
 
         Assert.False(result.Succeeded);
         Assert.Equal("Maximum weight per item is 30 kg", result.Errors["items[0]"][0]);
+        Assert.False(geocoder.Called);
+        Assert.Null(store.Booking);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ZeroWeight_ReturnsMinimumWeightErrorWithoutGeocodingOrSaving()
+    {
+        var geocoder = new RecordingAddressGeocoder();
+        var store = new RecordingBookingStore();
+        var handler = CreateHandler(geocoder, store);
+
+        var result = await handler.HandleAsync(
+            ValidCommand with { Items = [new BookingItemInput("Small", 0m)] },
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Minimum weight per item is 0.1 kg.", result.Errors["items[0]"][0]);
         Assert.False(geocoder.Called);
         Assert.Null(store.Booking);
     }
@@ -133,7 +153,7 @@ public sealed class CreateBookingHandlerTests
                         Name = "Small",
                         MaxLengthCm = 30,
                         MaxWidthCm = 20,
-                        MaxHeightCm = 10
+                        MaxHeightCm = 15
                     }
                 ]
             },

@@ -193,7 +193,19 @@ describe('App', () => {
 
       expect(await screen.findByRole('heading', { name: 'Account', level: 1 }))
         .toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+      expect(screen.getByText(`Signed in as a ${role.toLowerCase()}.`)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Account' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByText(role, { selector: 'strong' }))
+      const signOutButton = screen.getByRole('button', { name: 'Sign out from account menu' })
+      expect(screen.getAllByRole('button', { name: 'Sign out from account menu' })).toHaveLength(1)
+      fireEvent.click(signOutButton)
+
+      await waitFor(() => expect(window.location.pathname).toBe('/sign-in'))
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/auth/logout',
+        expect.objectContaining({ method: 'POST', credentials: 'include' }),
+      )
     },
   )
 })

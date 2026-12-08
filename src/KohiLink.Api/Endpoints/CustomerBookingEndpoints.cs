@@ -14,6 +14,15 @@ public sealed record CreateBookingRequest(
     string? ContactNumber,
     IReadOnlyList<BookingItemInput>? Items);
 
+public sealed record BookingSizePresetResponse(
+    string Name,
+    int MaxLengthCm,
+    int MaxWidthCm,
+    int MaxHeightCm);
+public sealed record BookingConfigurationResponse(
+    decimal MinItemWeightKg,
+    decimal MaxItemWeightKg,
+    IReadOnlyList<BookingSizePresetResponse> SizePresets);
 public sealed record CreateBookingResponse(string Reference, string Status);
 public sealed record CustomerBookingResponse(
     string Reference,
@@ -30,6 +39,19 @@ public static class CustomerBookingEndpoints
 {
     public static IEndpointRouteBuilder MapCustomerBookings(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/bookings/config", (BookingRules rules) =>
+            Results.Ok(new BookingConfigurationResponse(
+                rules.MinItemWeightKg,
+                rules.MaxItemWeightKg,
+                rules.SizePresets.Select(preset => new BookingSizePresetResponse(
+                    preset.Name,
+                    preset.MaxLengthCm,
+                    preset.MaxWidthCm,
+                    preset.MaxHeightCm)).ToArray())))
+        .RequireAuthorization(IdentityPolicies.CustomerOnly)
+        .WithName("GetCustomerBookingConfiguration")
+        .WithTags("Bookings");
+
         endpoints.MapGet("/api/bookings", async (
             ClaimsPrincipal user,
             ListCustomerBookingsHandler handler,
