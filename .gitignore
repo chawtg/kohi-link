@@ -31,12 +31,3 @@ spike_results/
 
 # Documentation
 docs/
-!docs/
-docs/*
-!docs/adr/
-docs/adr/*
-!docs/adr/0010-openrouteservice-geocoding.md
-!docs/adr/0011-resend-status-notifications.md
-!docs/requirements/
-docs/requirements/*
-!docs/requirements/functional-requirements.md

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import SuccessNotice from './ui/SuccessNotice'
 
 type BookingItemFields = {
@@ -28,6 +28,8 @@ type BookingFields = {
 }
 
 type BookingErrors = Record<string, string[]>
+
+type AddressSuggestionsState = 'idle' | 'loading' | 'ready' | 'unavailable'
 
 type CustomerBookingFormProps = {
   apiBaseUrl: string
@@ -107,6 +109,14 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
   const [formError, setFormError] = useState('')
   const [bookingReference, setBookingReference] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [addressSuggestions, setAddressSuggestions] = useState<string[]>([])
+  const [suggestionsState, setSuggestionsState] = useState<AddressSuggestionsState>('idle')
+  const [addressFocused, setAddressFocused] = useState(false)
+  const [addressRetry, setAddressRetry] = useState(0)
+  const [verifiedAddress, setVerifiedAddress] = useState('')
+  const [addressChecking, setAddressChecking] = useState(false)
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
+  const addressValidationSequence = useRef(0)
   const minDate = minimumPickupDate()
 
   useEffect(() => {
@@ -128,6 +138,45 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
     }
   }, [apiBaseUrlProp])
 
+  useEffect(() => {
+    const query = fields.address.trim()
+    if (!addressFocused || query.length < 3 || verifiedAddress === query) return
+
+    const controller = new AbortController()
+    let active = true
+    const timer = window.setTimeout(async () => {
+      setSuggestionsState('loading')
+      try {
+        const response = await fetch(`${apiBaseUrlProp}/api/bookings/address-suggestions`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query }),
+          signal: controller.signal,
+        })
+        if (!response.ok) throw new Error('Address suggestions are unavailable.')
+        const result = await response.json() as { suggestions?: unknown }
+        if (!Array.isArray(result.suggestions)
+          || !result.suggestions.every((suggestion) => typeof suggestion === 'string')) {
+          throw new Error('Address suggestions are unavailable.')
+        }
+        if (!active) return
+        setAddressSuggestions(result.suggestions.filter((suggestion) => suggestion.trim().length > 0))
+        setSuggestionsState('ready')
+      } catch {
+        if (!active || controller.signal.aborted) return
+        setAddressSuggestions([])
+        setSuggestionsState('unavailable')
+      }
+    }, 250)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [addressFocused, addressRetry, apiBaseUrlProp, fields.address, verifiedAddress])
+
   function updateField(field: keyof BookingFields, value: string) {
     setFields((current) => ({ ...current, [field]: value }))
     setErrors((current) => {
@@ -135,8 +184,109 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
       delete remaining[field]
       return remaining
     })
+    if (field === 'address') {
+      addressValidationSequence.current += 1
+      setVerifiedAddress('')
+      setAddressSuggestions([])
+      setSuggestionsState('idle')
+      setAddressChecking(false)
+      setActiveSuggestionIndex(-1)
+    }
     setFormError('')
     setBookingReference('')
+  }
+
+  async function checkAddress(address: string): Promise<boolean> {
+    const normalizedAddress = address.trim()
+    if (!normalizedAddress) return false
+    if (verifiedAddress === normalizedAddress) return true
+
+    const sequence = ++addressValidationSequence.current
+    setAddressFocused(false)
+    setAddressSuggestions([])
+    setSuggestionsState('idle')
+    setActiveSuggestionIndex(-1)
+    setAddressChecking(true)
+    setErrors((current) => {
+      const remaining = { ...current }
+      delete remaining.address
+      return remaining
+    })
+
+    try {
+      const response = await fetch(`${apiBaseUrlProp}/api/bookings/address-validation`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: normalizedAddress }),
+      })
+      if (!response.ok) throw new Error('Address lookup is unavailable.')
+      const result = await response.json() as { status?: unknown }
+      if (sequence !== addressValidationSequence.current) return false
+
+      if (result.status === 'found') {
+        setVerifiedAddress(normalizedAddress)
+        return true
+      }
+      if (result.status === 'outsideServiceArea') {
+        setErrors((current) => ({ ...current, address: ['We currently only collect within Auckland.'] }))
+        return false
+      }
+      if (result.status === 'notFound') {
+        setErrors((current) => ({
+          ...current,
+          address: ["We couldn't find that address. Check it or choose a suggestion."],
+        }))
+        return false
+      }
+      throw new Error('Address lookup returned an unexpected result.')
+    } catch {
+      if (sequence === addressValidationSequence.current) {
+        setErrors((current) => ({
+          ...current,
+          address: ['Address lookup is unavailable. Retry the address check before booking.'],
+        }))
+      }
+      return false
+    } finally {
+      if (sequence === addressValidationSequence.current) setAddressChecking(false)
+    }
+  }
+
+  function selectAddressSuggestion(suggestion: string) {
+    updateField('address', suggestion)
+    setVerifiedAddress(suggestion.trim())
+    setAddressSuggestions([])
+    setSuggestionsState('idle')
+    setAddressFocused(false)
+  }
+
+  function handleAddressKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' && addressSuggestions.length > 0) {
+      event.preventDefault()
+      setActiveSuggestionIndex((current) => (current + 1) % addressSuggestions.length)
+    } else if (event.key === 'ArrowUp' && addressSuggestions.length > 0) {
+      event.preventDefault()
+      setActiveSuggestionIndex((current) =>
+        current <= 0 ? addressSuggestions.length - 1 : current - 1)
+    } else if (event.key === 'Enter' && activeSuggestionIndex >= 0) {
+      event.preventDefault()
+      selectAddressSuggestion(addressSuggestions[activeSuggestionIndex])
+    } else if (event.key === 'Escape') {
+      setAddressSuggestions([])
+      setSuggestionsState('idle')
+      setActiveSuggestionIndex(-1)
+    }
+  }
+
+  function handleAddressBlur() {
+    setAddressFocused(false)
+    setAddressSuggestions([])
+    setSuggestionsState('idle')
+    setActiveSuggestionIndex(-1)
+    if (fields.address.trim() && verifiedAddress !== fields.address.trim()) {
+      void checkAddress(fields.address)
+    }
   }
 
   function updateItem(index: number, field: keyof BookingItemFields, value: string) {
@@ -216,6 +366,10 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
 
     setSubmitting(true)
     try {
+      if (verifiedAddress !== fields.address.trim() && !await checkAddress(fields.address)) {
+        return
+      }
+
       const response = await fetch(`${apiBaseUrlProp}/api/bookings`, {
         method: 'POST',
         credentials: 'include',
@@ -247,6 +401,9 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
       setBookingReference(booking.reference)
       setFields(emptyFields)
       setItems([])
+      setVerifiedAddress('')
+      setAddressSuggestions([])
+      setSuggestionsState('idle')
     } catch {
       setFormError('Could not connect to the booking service. Please try again.')
     } finally {
@@ -266,16 +423,81 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
           Pickup address
           <input
             autoComplete="street-address"
+            aria-activedescendant={activeSuggestionIndex >= 0
+              ? `pickup-address-option-${activeSuggestionIndex}`
+              : undefined}
+            aria-autocomplete="list"
+            aria-controls={addressSuggestions.length > 0 ? 'pickup-address-suggestions' : undefined}
+            aria-expanded={addressFocused && addressSuggestions.length > 0}
             name="address"
+            maxLength={500}
             required
             value={fields.address}
             aria-invalid={Boolean(errors.address)}
-            aria-describedby={errors.address ? 'booking-address-error' : undefined}
+            aria-describedby={errors.address
+              ? 'booking-address-error'
+              : suggestionsState === 'unavailable'
+                ? 'booking-address-lookup-status'
+                : undefined}
+            onBlur={handleAddressBlur}
             onChange={(event) => updateField('address', event.target.value)}
+            onFocus={() => setAddressFocused(true)}
+            onKeyDown={handleAddressKeyDown}
           />
         </label>
+        {suggestionsState === 'loading' && (
+          <p role="status">Looking up Auckland addresses…</p>
+        )}
+        {suggestionsState === 'unavailable' && (
+          <p className="form-error" id="booking-address-lookup-status" role="alert">
+            Address suggestions are unavailable.{' '}
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setAddressRetry((retry) => retry + 1)}
+              type="button"
+            >
+              Retry suggestions
+            </button>
+          </p>
+        )}
+        {addressFocused && suggestionsState === 'ready' && addressSuggestions.length === 0 && (
+          <p role="status">No Auckland address suggestions found. Check the address or keep typing.</p>
+        )}
+        {addressFocused && addressSuggestions.length > 0 && (
+          <ul
+            aria-label="Pickup address suggestions"
+            className="address-suggestions"
+            id="pickup-address-suggestions"
+            role="listbox"
+          >
+            {addressSuggestions.map((suggestion, index) => (
+              <li key={`${suggestion}-${index}`} role="presentation">
+                <button
+                  aria-selected={activeSuggestionIndex === index}
+                  className="address-suggestions__option"
+                  id={`pickup-address-option-${index}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => selectAddressSuggestion(suggestion)}
+                  role="option"
+                  type="button"
+                >
+                  {suggestion}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {errors.address && (
           <p className="field-error" id="booking-address-error">{errors.address[0]}</p>
+        )}
+        {addressChecking && <p role="status">Checking pickup address…</p>}
+        {errors.address?.[0].startsWith('Address lookup is unavailable') && (
+          <button
+            onClick={() => void checkAddress(fields.address)}
+            type="button"
+          >
+            Retry address check
+          </button>
         )}
 
         <label>
@@ -419,7 +641,7 @@ export default function CustomerBookingForm({ apiBaseUrl: apiBaseUrlProp }: Cust
           </SuccessNotice>
         )}
         <button disabled={submitting || !bookingOptions} type="submit">
-          {submitting ? 'Submitting booking…' : 'Book pickup'}
+          {addressChecking ? 'Checking address…' : submitting ? 'Submitting booking…' : 'Book pickup'}
         </button>
       </form>
     </section>

@@ -99,6 +99,79 @@ public sealed class OpenRouteServiceGeocoderTests
     }
 
     [Fact]
+    public async Task SuggestAsync_ReturnsOnlyNewZealandAddressesInTheAucklandRegion()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.OK, """
+            {
+              "features": [
+                {
+                  "properties": {
+                    "country_a": "NZ", "region": "Auckland Region", "locality": "Warkworth",
+                    "label": "14 Queen Street, Warkworth, Auckland Region, New Zealand"
+                  },
+                  "geometry": { "coordinates": [174.6602, -36.3981] }
+                },
+                {
+                  "properties": {
+                    "country_a": "NZ", "region": "Auckland", "locality": "Pukekohe",
+                    "label": "3 King Street, Pukekohe, Auckland, New Zealand"
+                  },
+                  "geometry": { "coordinates": [174.9054, -37.2032] }
+                },
+                {
+                  "properties": {
+                    "country_a": "NZ", "region": "Auckland Region", "locality": "Waiheke Island",
+                    "label": "8 Ocean View Road, Waiheke Island, Auckland Region, New Zealand"
+                  },
+                  "geometry": { "coordinates": [175.046, -36.787] }
+                },
+                {
+                  "properties": {
+                    "country_a": "NZ", "region": "Northland", "locality": "Whangarei",
+                    "label": "1 Bank Street, Whangarei, Northland, New Zealand"
+                  },
+                  "geometry": { "coordinates": [174.3237, -35.7275] }
+                },
+                {
+                  "properties": {
+                    "country_a": "AU", "region": "Auckland Region", "locality": "Auckland",
+                    "label": "1 Queen Street, Auckland, Australia"
+                  },
+                  "geometry": { "coordinates": [153.0251, -27.4698] }
+                }
+              ]
+            }
+            """);
+
+        var suggestions = await CreateGeocoder(handler).SuggestAsync(
+            "Warkworth",
+            "Auckland",
+            CancellationToken.None);
+
+        Assert.Equal(
+            [
+                "14 Queen Street, Warkworth, Auckland Region, New Zealand",
+                "3 King Street, Pukekohe, Auckland, New Zealand",
+                "8 Ocean View Road, Waiheke Island, Auckland Region, New Zealand"
+            ],
+            suggestions.Select(suggestion => suggestion.Label));
+        Assert.Contains("autocomplete?text=Warkworth", handler.RequestUri);
+        Assert.Contains("api_key=test-api-key", handler.RequestUri);
+        Assert.Empty(handler.AuthorizationValues);
+    }
+
+    [Fact]
+    public async Task SuggestAsync_ServiceReturnsError_ThrowsGeocodingUnavailable()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.ServiceUnavailable, "{}");
+
+        await Assert.ThrowsAsync<GeocodingUnavailableException>(() =>
+            CreateGeocoder(handler).SuggestAsync("Auckland", "Auckland", CancellationToken.None));
+
+        Assert.Equal(3, handler.RequestCount);
+    }
+
+    [Fact]
     public async Task LocateAsync_ServiceReturnsError_ThrowsGeocodingUnavailable()
     {
         var handler = new RecordingHttpMessageHandler(HttpStatusCode.TooManyRequests, "{}");

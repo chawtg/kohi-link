@@ -210,6 +210,35 @@ form button {
   justify-self: start;
 }
 
+.address-suggestions {
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-overlay);
+  list-style: none;
+  margin: calc(-1 * var(--space-3)) 0 0;
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.address-suggestions__option {
+  background: var(--color-surface);
+  border-color: transparent;
+  color: var(--color-ink);
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  width: 100%;
+}
+
+.address-suggestions__option:hover:not(:disabled),
+.address-suggestions__option[aria-selected='true'] {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand-soft);
+  color: var(--color-ink);
+}
+
 fieldset {
   border: var(--border-width) solid var(--color-line);
   border-radius: var(--radius-control);

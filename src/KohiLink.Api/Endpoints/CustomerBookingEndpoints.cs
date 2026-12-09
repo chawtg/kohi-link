@@ -24,6 +24,10 @@ public sealed record BookingConfigurationResponse(
     decimal MaxItemWeightKg,
     IReadOnlyList<BookingSizePresetResponse> SizePresets);
 public sealed record CreateBookingResponse(string Reference, string Status);
+public sealed record AddressSuggestionsRequest(string? Query);
+public sealed record AddressSuggestionsResponse(IReadOnlyList<string> Suggestions);
+public sealed record AddressValidationRequest(string? Address);
+public sealed record AddressValidationResponse(string Status);
 public sealed record CustomerBookingResponse(
     string Reference,
     DateOnly PickupDate,
@@ -39,6 +43,95 @@ public static class CustomerBookingEndpoints
 {
     public static IEndpointRouteBuilder MapCustomerBookings(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapPost("/api/bookings/address-suggestions", async (
+            AddressSuggestionsRequest request,
+            BookingRules rules,
+            IAddressGeocoder geocoder,
+            CancellationToken cancellationToken) =>
+        {
+            if (request.Query?.Length > 500)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["query"] = ["Search text must be no more than 500 characters."]
+                });
+            }
+
+            var query = request.Query?.Trim() ?? string.Empty;
+            if (query.Length < 3)
+            {
+                return Results.Ok(new AddressSuggestionsResponse([]));
+            }
+
+            try
+            {
+                var suggestions = await geocoder.SuggestAsync(
+                    query,
+                    rules.ServiceArea.City,
+                    cancellationToken);
+                return Results.Ok(new AddressSuggestionsResponse(
+                    suggestions.Select(suggestion => suggestion.Label).ToArray()));
+            }
+            catch (GeocodingUnavailableException exception)
+            {
+                return Results.Problem(
+                    title: "Address lookup unavailable",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .RequireAuthorization(IdentityPolicies.CustomerOnly)
+        .WithName("GetPickupAddressSuggestions")
+        .WithTags("Bookings");
+
+        endpoints.MapPost("/api/bookings/address-validation", async (
+            AddressValidationRequest request,
+            BookingRules rules,
+            IAddressGeocoder geocoder,
+            CancellationToken cancellationToken) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Address))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["address"] = ["Enter a pickup address."]
+                });
+            }
+
+            if (request.Address.Trim().Length > 500)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["address"] = ["Pickup address must be no more than 500 characters."]
+                });
+            }
+
+            try
+            {
+                var lookup = await geocoder.LocateAsync(
+                    request.Address.Trim(),
+                    rules.ServiceArea.City,
+                    cancellationToken);
+                return Results.Ok(new AddressValidationResponse(lookup.Status switch
+                {
+                    AddressLookupStatus.Found => "found",
+                    AddressLookupStatus.NotFound => "notFound",
+                    AddressLookupStatus.OutsideServiceArea => "outsideServiceArea",
+                    _ => throw new InvalidOperationException("Unknown address lookup status.")
+                }));
+            }
+            catch (GeocodingUnavailableException exception)
+            {
+                return Results.Problem(
+                    title: "Address lookup unavailable",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .RequireAuthorization(IdentityPolicies.CustomerOnly)
+        .WithName("ValidatePickupAddress")
+        .WithTags("Bookings");
+
         endpoints.MapGet("/api/bookings/config", (BookingRules rules) =>
             Results.Ok(new BookingConfigurationResponse(
                 rules.MinItemWeightKg,

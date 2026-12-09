@@ -113,8 +113,8 @@ public sealed class CreateBookingHandlerTests
     }
 
     [Theory]
-    [InlineData(AddressLookupStatus.NotFound, "Check the address and try again.")]
-    [InlineData(AddressLookupStatus.OutsideServiceArea, "Pickups are only available in Auckland.")]
+    [InlineData(AddressLookupStatus.NotFound, "We couldn't find that address. Check it or choose a suggestion.")]
+    [InlineData(AddressLookupStatus.OutsideServiceArea, "We currently only collect within Auckland.")]
     public async Task HandleAsync_AddressIsNotBookable_ReturnsClearErrorAndDoesNotSave(
         AddressLookupStatus lookupStatus,
         string expectedMessage)
@@ -187,6 +187,12 @@ public sealed class CreateBookingHandlerTests
                 : null;
             return Task.FromResult(new AddressLookupResult(status, location));
         }
+
+        public Task<IReadOnlyList<AddressSuggestion>> SuggestAsync(
+            string query,
+            string serviceArea,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<AddressSuggestion>>([]);
     }
 
     private sealed class RecordingBookingStore : IBookingStore
