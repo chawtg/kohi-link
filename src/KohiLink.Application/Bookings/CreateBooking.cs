@@ -64,6 +64,8 @@ public sealed record GeocodedAddress(
     double Latitude,
     double Longitude);
 
+public sealed record AddressSuggestion(string Label);
+
 public enum AddressLookupStatus
 {
     Found,
@@ -76,6 +78,10 @@ public sealed record AddressLookupResult(AddressLookupStatus Status, GeocodedAdd
 public interface IAddressGeocoder
 {
     Task<AddressLookupResult> LocateAsync(string address, string serviceArea, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AddressSuggestion>> SuggestAsync(
+        string query,
+        string serviceArea,
+        CancellationToken cancellationToken);
 }
 
 public interface IBookingStore
@@ -127,12 +133,12 @@ public sealed class CreateBookingHandler(
 
         if (lookup.Status == AddressLookupStatus.NotFound)
         {
-            return Failure("address", "Check the address and try again.");
+            return Failure("address", "We couldn't find that address. Check it or choose a suggestion.");
         }
 
         if (lookup.Status == AddressLookupStatus.OutsideServiceArea)
         {
-            return Failure("address", "Pickups are only available in Auckland.");
+            return Failure("address", "We currently only collect within Auckland.");
         }
 
         var locatedAddress = lookup.Address

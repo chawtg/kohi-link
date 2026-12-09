@@ -19,6 +19,12 @@ beforeEach(() => {
     if (url.endsWith('/api/bookings/config')) {
       return Promise.resolve(Response.json(bookingOptions))
     }
+    if (url.endsWith('/api/bookings/address-suggestions')) {
+      return Promise.resolve(Response.json({ suggestions: [] }))
+    }
+    if (url.endsWith('/api/bookings/address-validation')) {
+      return Promise.resolve(Response.json({ status: 'found' }))
+    }
     return Promise.resolve(Response.json({ reference: 'KL-12345678' }, { status: 201 }))
   }))
 })
@@ -60,7 +66,8 @@ describe('CustomerBookingForm', () => {
     fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '30' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Booking reference: KL-12345678')
+    await waitFor(() => expect(screen.getByRole('status'))
+      .toHaveTextContent('Pickup requested. Booking reference: KL-12345678'))
     expect(fetch).toHaveBeenCalledWith(
       '/api/bookings',
       expect.objectContaining({
@@ -140,8 +147,11 @@ describe('CustomerBookingForm', () => {
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/api/bookings/config')) return Promise.resolve(Response.json(bookingOptions))
+      if (url.endsWith('/api/bookings/address-validation')) {
+        return Promise.resolve(Response.json({ status: 'outsideServiceArea' }))
+      }
       return Promise.resolve(Response.json(
-        { errors: { address: ['Pickups are only available in Auckland.'] } },
+        { errors: { address: ['We currently only collect within Auckland.'] } },
         { status: 400 },
       ))
     })
@@ -151,6 +161,108 @@ describe('CustomerBookingForm', () => {
     fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
 
     await waitFor(() =>
-      expect(screen.getByText('Pickups are only available in Auckland.')).toBeInTheDocument())
+      expect(screen.getByText('We currently only collect within Auckland.')).toBeInTheDocument())
+    expectBookingNotSubmitted()
+  })
+
+  it('shows Auckland-only suggestions while typing and selects one without an error', async () => {
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bookings/config')) return Promise.resolve(Response.json(bookingOptions))
+      if (url.endsWith('/api/bookings/address-suggestions')) {
+        return Promise.resolve(Response.json({
+          suggestions: ['14 Queen Street, Warkworth, Auckland Region, New Zealand'],
+        }))
+      }
+      if (url.endsWith('/api/bookings/address-validation')) {
+        return Promise.resolve(Response.json({ status: 'found' }))
+      }
+      return Promise.resolve(Response.json({ reference: 'KL-12345678' }, { status: 201 }))
+    })
+    render(<CustomerBookingForm apiBaseUrl="" />)
+    const addressField = screen.getByLabelText('Pickup address')
+    fireEvent.focus(addressField)
+    fireEvent.change(addressField, { target: { value: '14 Queen Street, Warkworth' } })
+
+    const suggestion = await screen.findByRole('option', {
+      name: '14 Queen Street, Warkworth, Auckland Region, New Zealand',
+    })
+    fireEvent.click(suggestion)
+
+    expect(addressField).toHaveValue('14 Queen Street, Warkworth, Auckland Region, New Zealand')
+    expect(screen.queryByText('We currently only collect within Auckland.')).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalledWith(
+      '/api/bookings/address-validation',
+      expect.anything(),
+    )
+  })
+
+  it('shows a clear message when the address cannot be found', async () => {
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bookings/config')) return Promise.resolve(Response.json(bookingOptions))
+      if (url.endsWith('/api/bookings/address-validation')) {
+        return Promise.resolve(Response.json({ status: 'notFound' }))
+      }
+      return Promise.resolve(Response.json({ reference: 'KL-12345678' }, { status: 201 }))
+    })
+    render(<CustomerBookingForm apiBaseUrl="" />)
+    await fillBookingDetails()
+    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '1' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
+
+    expect(await screen.findByText(
+      "We couldn't find that address. Check it or choose a suggestion.",
+    )).toBeInTheDocument()
+    expectBookingNotSubmitted()
+  })
+
+  it('shows unavailable suggestions with a retry action', async () => {
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bookings/config')) return Promise.resolve(Response.json(bookingOptions))
+      if (url.endsWith('/api/bookings/address-suggestions')) {
+        return Promise.resolve(Response.json(
+          { title: 'Address lookup unavailable' },
+          { status: 503 },
+        ))
+      }
+      if (url.endsWith('/api/bookings/address-validation')) {
+        return Promise.resolve(Response.json({ status: 'found' }))
+      }
+      return Promise.resolve(Response.json({ reference: 'KL-12345678' }, { status: 201 }))
+    })
+    render(<CustomerBookingForm apiBaseUrl="" />)
+    const addressField = screen.getByLabelText('Pickup address')
+    fireEvent.focus(addressField)
+    fireEvent.change(addressField, { target: { value: '12 Queen Street' } })
+
+    expect(await screen.findByText(/Address suggestions are unavailable/)).toBeInTheDocument()
+    const retryButton = screen.getByRole('button', { name: 'Retry suggestions' })
+    fireEvent.click(retryButton)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+  })
+
+  it('does not submit an unchecked address when lookup is unavailable', async () => {
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bookings/config')) return Promise.resolve(Response.json(bookingOptions))
+      if (url.endsWith('/api/bookings/address-validation')) {
+        return Promise.resolve(Response.json(
+          { title: 'Address lookup unavailable' },
+          { status: 503 },
+        ))
+      }
+      return Promise.resolve(Response.json({ reference: 'KL-12345678' }, { status: 201 }))
+    })
+    render(<CustomerBookingForm apiBaseUrl="" />)
+    await fillBookingDetails()
+    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '1' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Book a pickup' }))
+
+    expect(await screen.findByText(
+      'Address lookup is unavailable. Retry the address check before booking.',
+    )).toBeInTheDocument()
+    expectBookingNotSubmitted()
   })
 })

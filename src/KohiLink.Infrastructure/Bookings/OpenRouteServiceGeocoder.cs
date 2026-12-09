@@ -31,87 +31,163 @@ public sealed class OpenRouteServiceGeocoder(
             throw new GeocodingUnavailableException("Address lookup is not configured.");
         }
 
-        using var response = await SendWithRetriesAsync(address, cancellationToken);
+        using var document = await SendAndParseAsync("search", address, cancellationToken);
+        if (!TryGetFeatures(document.RootElement, out var features))
+        {
+            logger.LogWarning("OpenRouteService address lookup returned an unexpected response shape.");
+            throw new GeocodingUnavailableException("Address lookup is temporarily unavailable.");
+        }
 
+        if (features.GetArrayLength() == 0)
+        {
+            return new AddressLookupResult(AddressLookupStatus.NotFound);
+        }
+
+        GeocodedAddress? firstLocatedAddress = null;
+        var invalidFeatureCount = 0;
+        foreach (var feature in features.EnumerateArray())
+        {
+            if (!TryReadLocation(feature, out var location))
+            {
+                invalidFeatureCount++;
+                continue;
+            }
+
+            firstLocatedAddress ??= location;
+            if (!IsNewZealand(location.Country))
+            {
+                continue;
+            }
+
+            if (IsInServiceArea(location.Region, serviceArea))
+            {
+                return new AddressLookupResult(AddressLookupStatus.Found, location);
+            }
+        }
+
+        if (firstLocatedAddress is null && invalidFeatureCount > 0)
+        {
+            logger.LogWarning("OpenRouteService address lookup returned no usable locations.");
+            throw new GeocodingUnavailableException("Address lookup is temporarily unavailable.");
+        }
+
+        return firstLocatedAddress is null
+            ? new AddressLookupResult(AddressLookupStatus.NotFound)
+            : new AddressLookupResult(AddressLookupStatus.OutsideServiceArea);
+    }
+
+    public async Task<IReadOnlyList<AddressSuggestion>> SuggestAsync(
+        string query,
+        string serviceArea,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(options.Value.ApiKey))
+        {
+            logger.LogError("OpenRouteService geocoding is not configured because its API key is missing.");
+            throw new GeocodingUnavailableException("Address lookup is not configured.");
+        }
+
+        using var document = await SendAndParseAsync("autocomplete", query, cancellationToken);
+        if (!TryGetFeatures(document.RootElement, out var features))
+        {
+            logger.LogWarning("OpenRouteService autocomplete returned an unexpected response shape.");
+            throw new GeocodingUnavailableException("Address lookup is temporarily unavailable.");
+        }
+
+        var suggestions = new List<AddressSuggestion>();
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var feature in features.EnumerateArray())
+        {
+            if (!TryReadLocation(feature, out var location)
+                || !IsNewZealand(location.Country)
+                || !IsInServiceArea(location.Region, serviceArea))
+            {
+                continue;
+            }
+
+            var properties = feature.GetProperty("properties");
+            var label = FirstNonEmpty(
+                GetString(properties, "label"),
+                GetSuggestionLabel(properties, location));
+            if (!string.IsNullOrWhiteSpace(label) && label.Length <= 500 && labels.Add(label))
+            {
+                suggestions.Add(new AddressSuggestion(label));
+            }
+        }
+
+        return suggestions;
+    }
+
+    private async Task<JsonDocument> SendAndParseAsync(
+        string operation,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        using var response = await SendWithRetriesAsync(operation, text, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             logger.LogWarning(
-                "OpenRouteService address lookup returned HTTP status {StatusCode}.",
+                "OpenRouteService {Operation} returned HTTP status {StatusCode}.",
+                operation,
                 (int)response.StatusCode);
             throw new GeocodingUnavailableException("Address lookup is temporarily unavailable.");
         }
 
-        JsonDocument document;
         try
         {
-            document = await JsonDocument.ParseAsync(
+            return await JsonDocument.ParseAsync(
                 await response.Content.ReadAsStreamAsync(cancellationToken),
                 cancellationToken: cancellationToken);
         }
         catch (JsonException exception)
         {
-            logger.LogWarning("OpenRouteService address lookup returned an invalid response.");
-            throw new GeocodingUnavailableException("Address lookup is temporarily unavailable.", exception);
+            logger.LogWarning("OpenRouteService {Operation} returned an invalid response.", operation);
+            throw new GeocodingUnavailableException(
+                "Address lookup is temporarily unavailable.",
+                exception);
         }
-
-        using (document)
+        catch (HttpRequestException exception)
         {
-            if (document.RootElement.ValueKind != JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("features", out var features)
-                || features.ValueKind != JsonValueKind.Array)
-            {
-                logger.LogWarning("OpenRouteService address lookup returned an unexpected response shape.");
-                throw new GeocodingUnavailableException("Address lookup is temporarily unavailable.");
-            }
-
-            if (features.GetArrayLength() == 0)
-            {
-                return new AddressLookupResult(AddressLookupStatus.NotFound);
-            }
-
-            GeocodedAddress? firstLocatedAddress = null;
-            var invalidFeatureCount = 0;
-            foreach (var feature in features.EnumerateArray())
-            {
-                if (!TryReadLocation(feature, out var location))
-                {
-                    invalidFeatureCount++;
-                    continue;
-                }
-
-                firstLocatedAddress ??= location;
-                if (!IsNewZealand(location.Country))
-                {
-                    continue;
-                }
-
-                if (IsInServiceArea(location.Region, serviceArea))
-                {
-                    return new AddressLookupResult(AddressLookupStatus.Found, location);
-                }
-            }
-
-            if (firstLocatedAddress is null && invalidFeatureCount > 0)
-            {
-                logger.LogWarning("OpenRouteService address lookup returned no usable locations.");
-                throw new GeocodingUnavailableException("Address lookup is temporarily unavailable.");
-            }
-
-            return firstLocatedAddress is null
-                ? new AddressLookupResult(AddressLookupStatus.NotFound)
-                : new AddressLookupResult(AddressLookupStatus.OutsideServiceArea);
+            logger.LogWarning(
+                "OpenRouteService {Operation} response could not be read ({ExceptionType}).",
+                operation,
+                exception.GetType().Name);
+            throw new GeocodingUnavailableException(
+                "Address lookup is temporarily unavailable.",
+                exception);
+        }
+        catch (IOException exception)
+        {
+            logger.LogWarning(
+                "OpenRouteService {Operation} response could not be read ({ExceptionType}).",
+                operation,
+                exception.GetType().Name);
+            throw new GeocodingUnavailableException(
+                "Address lookup is temporarily unavailable.",
+                exception);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "OpenRouteService {Operation} response timed out ({ExceptionType}).",
+                operation,
+                exception.GetType().Name);
+            throw new GeocodingUnavailableException(
+                "Address lookup is temporarily unavailable.",
+                exception);
         }
     }
 
     private async Task<HttpResponseMessage> SendWithRetriesAsync(
-        string address,
+        string operation,
+        string text,
         CancellationToken cancellationToken)
     {
         for (var attempt = 1; attempt <= MaximumAttempts; attempt++)
         {
             using var request = new HttpRequestMessage(
                 HttpMethod.Get,
-                $"search?text={Uri.EscapeDataString(address)}&size=10&api_key={Uri.EscapeDataString(options.Value.ApiKey)}");
+                $"{operation}?text={Uri.EscapeDataString(text)}&size=10&api_key={Uri.EscapeDataString(options.Value.ApiKey)}");
 
             HttpResponseMessage response;
             try
@@ -196,8 +272,7 @@ public sealed class OpenRouteServiceGeocoder(
         var countryCode = GetString(properties, "country_a");
         var region = FirstNonEmpty(
             GetString(properties, "region"),
-            GetString(properties, "county"),
-            GetString(properties, "locality")) ?? string.Empty;
+            GetString(properties, "county")) ?? string.Empty;
         var suburb = FirstNonEmpty(
             GetString(properties, "locality"),
             GetString(properties, "neighbourhood"),
@@ -205,6 +280,32 @@ public sealed class OpenRouteServiceGeocoder(
             region) ?? region;
         location = new GeocodedAddress(suburb, region, countryCode ?? country ?? string.Empty, latitude, longitude);
         return true;
+    }
+
+    private static bool TryGetFeatures(JsonElement root, out JsonElement features)
+    {
+        features = default;
+        return root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("features", out features)
+            && features.ValueKind == JsonValueKind.Array;
+    }
+
+    private static string? GetSuggestionLabel(JsonElement properties, GeocodedAddress location)
+    {
+        var name = GetString(properties, "name");
+        var houseNumber = GetString(properties, "housenumber");
+        var street = GetString(properties, "street");
+        var addressLine = string.Join(' ', new[] { houseNumber, street }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+        var firstPart = FirstNonEmpty(name, addressLine);
+        return string.Join(", ", new[]
+            {
+                firstPart,
+                location.Suburb,
+                location.Region,
+                "New Zealand"
+            }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 
     private static string? GetString(JsonElement value, string propertyName) =>

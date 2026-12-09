@@ -5,7 +5,7 @@ KohiLink is a pickup booking and route planning platform for a logistics company
 ## Scope and assumptions
 - Parcels and small freight only.
 - One logistics company; no multi-company support.
-- Service area is Auckland only.
+- Service area is the whole Auckland Region, including Warkworth, Pukekohe and Waiheke.
 - Route planning is batch planning with coordinator approval; there is no live re-optimisation.
 - Drivers use a mobile-friendly web app (PWA), not a native app.
 - Route suggestion is a core feature.
@@ -18,7 +18,7 @@ KohiLink is a pickup booking and route planning platform for a logistics company
 | Slot meaning | The window in which the pickup is expected to start; a planning target, not a guarantee. The ETA window on the day narrows it | Business rule |
 | Booking lead time | At least 48 hours, counted back from 09:00 on the pickup date | Configuration |
 | Customer cancel or reschedule cut-off | Same 48-hour rule; after that only a coordinator can cancel | Configuration |
-| Service area | Auckland only (list of suburbs or a boundary) | Configuration |
+| Service area | Whole Auckland Region, including Warkworth, Pukekohe and Waiheke | Configured boundary |
 | Items per booking | 1 to 20 | Configuration |
 | Weight per item | 0.1 to 30 kg | Configuration |
 | Size presets (max length x width x height, cm) | Small 30 x 20 x 15; Medium 40 x 30 x 25; Large 60 x 40 x 40; Extra large 70 x 45 x 45 | Configuration |
@@ -37,7 +37,7 @@ Requirement IDs are stable and are not reused, so the numbering has intentional 
 - **FR-3:** Customers self-register. Coordinators create driver accounts.
 
 ### Customer
-- **FR-4:** Create a pickup booking with an Auckland address, access notes, a pickup date at least 48 hours ahead, the morning or afternoon slot, a contact number, and 1 to 20 items, each with a size preset and a weight of up to 30 kg.
+- **FR-4:** Create a pickup booking with a verified address inside the Auckland Region service area, access notes, a pickup date at least 48 hours ahead, the morning or afternoon slot, a contact number, and 1 to 20 items, each with a size preset and a weight of up to 30 kg.
 - **FR-5:** View their bookings and current status.
 - **FR-6:** Cancel a booking until 48 hours before 09:00 on the pickup date. After that, only a coordinator can cancel.
 - **FR-7:** Reschedule a booking to another date and time slot under the same 48-hour rule. A failed pickup can be rescheduled to a date at least 48 hours ahead.
@@ -63,9 +63,12 @@ Requirement IDs are stable and are not reused, so the numbering has intentional 
 ### System
 - **FR-25:** Enforce the status lifecycle: Requested → Scheduled → Assigned → En route → Collected or Failed, plus Cancelled and Rescheduled. A coordinator accepts Requested or Rescheduled bookings into Scheduled. Invalid transitions are rejected.
 - **FR-26:** Keep an audit history of every status change (who, when, from, to).
-- **FR-27:** Validate all inputs (30 kg limit, size presets, 1 to 20 items, Auckland service area, 48-hour lead time, valid slot) and return clear error messages.
-- **FR-28:** Convert addresses to map coordinates (geocoding).
+- **FR-27:** Validate all inputs on the server (30 kg limit, size presets, 1 to 20 items, Auckland service area, 48-hour lead time, valid slot) and return clear error messages.
+- **FR-28:** Geocode pickup addresses to map coordinates and verify them against the configured Auckland Region boundary before saving a booking.
 - **FR-29:** Use the travel times between stops returned by the route planning service for planned arrival times. Kilometre distances are not shown in version 1.
+- **FR-30:** Provide address lookup suggestions as the customer types a pickup address. Show only suggestions located inside the Auckland Region service area.
+- **FR-31:** Allow a customer to select a suggestion or enter/paste an address. Check an unselected address on field exit or before submission. For an address inside the service area, allow booking submission; for an address outside it, show the inline error "We currently only collect within Auckland." and prevent submission. For an unrecognised address, explain that it could not be found and allow correction or suggestion selection. If lookup is unavailable, explain that suggestions are unavailable and allow retrying; do not allow submission until the address is verified.
+- **FR-32:** Independently validate the pickup address against the Auckland Region service area when the API receives a booking request. Reject an outside-area address with a validation error and do not save the booking.
 
 ## Out of scope
 Payments and invoicing, international shipping documents, multi-company accounts, live GPS tracking, real-time re-optimisation, native mobile apps, SMS notifications, offline driver mode (deferred), time spent at each stop, kilometre distances (version 1 shows travel time only).

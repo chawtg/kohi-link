@@ -93,6 +93,90 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
     }
 
     [Fact]
+    public async Task GetPickupAddressSuggestions_CustomerReceivesServiceAreaSuggestions()
+    {
+        _factory.Geocoder.Suggestions =
+        [
+            new AddressSuggestion("14 Queen Street, Warkworth, Auckland Region, New Zealand"),
+            new AddressSuggestion("3 King Street, Pukekohe, Auckland Region, New Zealand"),
+            new AddressSuggestion("8 Ocean View Road, Waiheke Island, Auckland Region, New Zealand")
+        ];
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/bookings/address-suggestions",
+            new AddressSuggestionsRequest("Warkworth"));
+        var result = await response.Content.ReadFromJsonAsync<AddressSuggestionsResponse>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(3, result?.Suggestions.Count);
+        Assert.Equal(1, _factory.Geocoder.SuggestionsCallCount);
+    }
+
+    [Fact]
+    public async Task GetPickupAddressSuggestions_AnonymousRequest_ReturnsUnauthorisedWithoutGeocoding()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync(
+            "/api/bookings/address-suggestions",
+            new AddressSuggestionsRequest("Auckland"));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(0, _factory.Geocoder.SuggestionsCallCount);
+    }
+
+    [Fact]
+    public async Task GetPickupAddressSuggestions_GeocodingUnavailable_ReturnsServiceUnavailable()
+    {
+        _factory.Geocoder.Unavailable = true;
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/bookings/address-suggestions",
+            new AddressSuggestionsRequest("Auckland"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Null(_factory.Store.Booking);
+    }
+
+    [Fact]
+    public async Task ValidatePickupAddress_OutsideServiceArea_ReturnsOutsideStatus()
+    {
+        _factory.Geocoder.Status = AddressLookupStatus.OutsideServiceArea;
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/bookings/address-validation",
+            new AddressValidationRequest("1 Lambton Quay, Wellington"));
+        var result = await response.Content.ReadFromJsonAsync<AddressValidationResponse>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("outsideServiceArea", result?.Status);
+        Assert.Null(_factory.Store.Booking);
+    }
+
+    [Fact]
+    public async Task ValidatePickupAddress_UnrecognisedAddress_ReturnsNotFoundStatus()
+    {
+        _factory.Geocoder.Status = AddressLookupStatus.NotFound;
+        using var client = _factory.CreateClient();
+        await SignInAsAsync(client, IdentityRoles.Customer);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/bookings/address-validation",
+            new AddressValidationRequest("Unknown Street, Auckland"));
+        var result = await response.Content.ReadFromJsonAsync<AddressValidationResponse>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("notFound", result?.Status);
+        Assert.Null(_factory.Store.Booking);
+    }
+
+    [Fact]
     public async Task CreateBooking_AnonymousRequest_ReturnsUnauthorisedWithoutGeocoding()
     {
         using var client = _factory.CreateClient();
@@ -200,7 +284,7 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(
-            "Pickups are only available in Auckland.",
+            "We currently only collect within Auckland.",
             body.RootElement.GetProperty("errors").GetProperty("address")[0].GetString());
         Assert.Null(_factory.Store.Booking);
     }
@@ -1098,8 +1182,15 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
         public AddressLookupStatus Status { get; set; } = AddressLookupStatus.Found;
         public bool Unavailable { get; set; }
         public int CallCount { get; private set; }
+        public int SuggestionsCallCount { get; private set; }
+        public IReadOnlyList<AddressSuggestion> Suggestions { get; set; } = [];
 
-        public void Reset() => CallCount = 0;
+        public void Reset()
+        {
+            CallCount = 0;
+            SuggestionsCallCount = 0;
+            Suggestions = [];
+        }
 
         public Task<AddressLookupResult> LocateAsync(
             string address,
@@ -1117,6 +1208,21 @@ public sealed class CustomerBookingTests : IClassFixture<CustomerBookingTests.Cu
                 ? new GeocodedAddress("Auckland Central", "Auckland", "NZ", -36.8485, 174.7633)
                 : null;
             return Task.FromResult(new AddressLookupResult(Status, location));
+        }
+
+        public Task<IReadOnlyList<AddressSuggestion>> SuggestAsync(
+            string query,
+            string serviceArea,
+            CancellationToken cancellationToken)
+        {
+            SuggestionsCallCount++;
+            if (Unavailable)
+            {
+                return Task.FromException<IReadOnlyList<AddressSuggestion>>(
+                    new GeocodingUnavailableException("Address lookup is temporarily unavailable."));
+            }
+
+            return Task.FromResult(Suggestions);
         }
     }
 
