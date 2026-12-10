@@ -59,7 +59,7 @@ public sealed class OpenRouteServiceGeocoder(
                 continue;
             }
 
-            if (IsInServiceArea(location.Region, serviceArea))
+            if (IsInServiceArea(feature, serviceArea))
             {
                 return new AddressLookupResult(AddressLookupStatus.Found, location);
             }
@@ -100,7 +100,7 @@ public sealed class OpenRouteServiceGeocoder(
         {
             if (!TryReadLocation(feature, out var location)
                 || !IsNewZealand(location.Country)
-                || !IsInServiceArea(location.Region, serviceArea))
+                || !IsInServiceArea(feature, serviceArea))
             {
                 continue;
             }
@@ -187,7 +187,7 @@ public sealed class OpenRouteServiceGeocoder(
         {
             using var request = new HttpRequestMessage(
                 HttpMethod.Get,
-                $"{operation}?text={Uri.EscapeDataString(text)}&size=10&api_key={Uri.EscapeDataString(options.Value.ApiKey)}");
+                $"{operation}?text={Uri.EscapeDataString(text)}&size=10&boundary.country=NZL&api_key={Uri.EscapeDataString(options.Value.ApiKey)}");
 
             HttpResponseMessage response;
             try
@@ -322,7 +322,27 @@ public sealed class OpenRouteServiceGeocoder(
         || string.Equals(country, "NZL", StringComparison.OrdinalIgnoreCase)
         || string.Equals(country, "New Zealand", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsInServiceArea(string region, string serviceArea) =>
-        string.Equals(region, serviceArea, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(region, $"{serviceArea} Region", StringComparison.OrdinalIgnoreCase);
+    private static bool IsInServiceArea(JsonElement feature, string serviceArea)
+    {
+        var properties = feature.GetProperty("properties");
+        var country = FirstNonEmpty(
+            GetString(properties, "country_a"),
+            GetString(properties, "country"));
+        var regionCode = FirstNonEmpty(
+            GetString(properties, "region_a"),
+            GetString(properties, "region"));
+        return IsServiceAreaName(GetString(properties, "region"), serviceArea)
+            || IsServiceAreaName(GetString(properties, "county"), serviceArea)
+            || IsServiceAreaCode(regionCode, country, serviceArea);
+    }
+
+    private static bool IsServiceAreaName(string? name, string serviceArea) =>
+        string.Equals(name, serviceArea, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, $"{serviceArea} Region", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsServiceAreaCode(string? regionCode, string? countryCode, string serviceArea) =>
+        string.Equals(serviceArea, "Auckland", StringComparison.OrdinalIgnoreCase)
+        && IsNewZealand(countryCode)
+        && (string.Equals(regionCode, "AU", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(regionCode, "AUK", StringComparison.OrdinalIgnoreCase));
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using KohiLink.Application.Bookings;
 using KohiLink.Infrastructure.Bookings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -36,6 +37,7 @@ public sealed class OpenRouteServiceGeocoderTests
         Assert.Equal("Auckland Central", result.Address?.Suburb);
         Assert.Equal(-36.8485, result.Address?.Latitude);
         Assert.Contains("text=12%20Queen%20Street%2C%20Auckland", handler.RequestUri);
+        Assert.Contains("boundary.country=NZL", handler.RequestUri);
         Assert.Contains("size=10", handler.RequestUri);
         Assert.Contains("api_key=test-api-key", handler.RequestUri);
         Assert.Empty(handler.AuthorizationValues);
@@ -63,6 +65,60 @@ public sealed class OpenRouteServiceGeocoderTests
         Assert.Equal(AddressLookupStatus.OutsideServiceArea, result.Status);
     }
 
+    [Theory]
+    [InlineData(
+        "New Lynn",
+        "AU",
+        null,
+        null,
+        "New World New Lynn, New Lynn, AU, New Zealand",
+        AddressLookupStatus.Found)]
+    [InlineData("Albany", "Auckland", null, null, "Albany, Auckland, New Zealand", AddressLookupStatus.Found)]
+    [InlineData("Pukekohe", "Auckland Region", null, null, "Pukekohe, Auckland Region, New Zealand", AddressLookupStatus.Found)]
+    [InlineData("Manukau", null, "Auckland", null, "Manukau, New Zealand", AddressLookupStatus.Found)]
+    [InlineData(
+        "Hamilton",
+        "Waikato",
+        "Hamilton City",
+        null,
+        "Hamilton, New Zealand",
+        AddressLookupStatus.OutsideServiceArea)]
+    public async Task LocateAsync_AucklandSuburbsAreAcceptedAndHamiltonIsRejected(
+        string suburb,
+        string? region,
+        string? county,
+        string? regionCode,
+        string address,
+        AddressLookupStatus expectedStatus)
+    {
+        var content = JsonSerializer.Serialize(new
+        {
+            features = new[]
+            {
+                new
+                {
+                    properties = new
+                    {
+                        country_a = "NZ",
+                        region,
+                        county,
+                        region_a = regionCode,
+                        locality = suburb
+                    },
+                    geometry = new { coordinates = new[] { 174.9, -36.8 } }
+                }
+            }
+        });
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.OK, content);
+
+        var result = await CreateGeocoder(handler).LocateAsync(
+            address,
+            "Auckland",
+            CancellationToken.None);
+
+        Assert.Equal(expectedStatus, result.Status);
+    }
+
     [Fact]
     public async Task LocateAsync_LocatedAddressOutsideNewZealand_ReturnsOutsideServiceArea()
     {
@@ -70,7 +126,10 @@ public sealed class OpenRouteServiceGeocoderTests
             {
               "features": [
                 {
-                  "properties": { "country": "Australia", "region": "Queensland", "locality": "Brisbane" },
+                  "properties": {
+                    "country": "Australia", "country_a": "AU", "region": "Queensland", "region_a": "AU",
+                    "locality": "Brisbane"
+                  },
                   "geometry": { "coordinates": [153.0251, -27.4698] }
                 }
               ]
@@ -127,6 +186,13 @@ public sealed class OpenRouteServiceGeocoderTests
                 },
                 {
                   "properties": {
+                    "country_a": "NZ", "region_a": "AU", "locality": "New Lynn",
+                    "label": "New World New Lynn, New Lynn, AU, New Zealand"
+                  },
+                  "geometry": { "coordinates": [174.683, -36.909] }
+                },
+                {
+                  "properties": {
                     "country_a": "NZ", "region": "Northland", "locality": "Whangarei",
                     "label": "1 Bank Street, Whangarei, Northland, New Zealand"
                   },
@@ -152,10 +218,12 @@ public sealed class OpenRouteServiceGeocoderTests
             [
                 "14 Queen Street, Warkworth, Auckland Region, New Zealand",
                 "3 King Street, Pukekohe, Auckland, New Zealand",
-                "8 Ocean View Road, Waiheke Island, Auckland Region, New Zealand"
+                "8 Ocean View Road, Waiheke Island, Auckland Region, New Zealand",
+                "New World New Lynn, New Lynn, AU, New Zealand"
             ],
             suggestions.Select(suggestion => suggestion.Label));
         Assert.Contains("autocomplete?text=Warkworth", handler.RequestUri);
+        Assert.Contains("boundary.country=NZL", handler.RequestUri);
         Assert.Contains("api_key=test-api-key", handler.RequestUri);
         Assert.Empty(handler.AuthorizationValues);
     }
