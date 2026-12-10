@@ -29,7 +29,6 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
   const [bookings, setBookings] = useState<CustomerBooking[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [refreshVersion, setRefreshVersion] = useState(0)
   const [cancellationError, setCancellationError] = useState('')
   const [cancellingReference, setCancellingReference] = useState<string | null>(null)
   const [reschedulingReference, setReschedulingReference] = useState<string | null>(null)
@@ -63,12 +62,7 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
     return () => {
       active = false
     }
-  }, [apiBaseUrl, refreshVersion])
-
-  function refreshBookings() {
-    setLoading(true)
-    setRefreshVersion((current) => current + 1)
-  }
+  }, [apiBaseUrl])
 
   async function cancelBooking(booking: CustomerBooking) {
     if (!window.confirm(`Cancel pickup ${booking.reference}?`)) return
@@ -157,9 +151,7 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
   }
 
   return (
-    <section aria-labelledby="my-bookings-heading">
-      <h2 id="my-bookings-heading">My bookings</h2>
-      <button type="button" disabled={loading} onClick={refreshBookings}>Refresh</button>
+    <section aria-label="Bookings">
       {loading && <SkeletonRows label="Loading bookings…" />}
       {error && <p role="alert">{error}</p>}
       {cancellationError && <p role="alert">{cancellationError}</p>}
@@ -171,97 +163,111 @@ export default function CustomerBookings({ apiBaseUrl }: CustomerBookingsProps) 
         />
       )}
       {!loading && !error && bookings.length > 0 && (
-        <table aria-label="My bookings">
-          <thead>
-            <tr>
-              <th scope="col">Reference</th>
-              <th scope="col">Pickup date</th>
-              <th scope="col">Time slot</th>
-              <th scope="col">Status</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bookings.map((booking) => (
-              <tr key={booking.reference}>
-                <td>{booking.reference}</td>
-                <td>{formatPickupDate(booking.pickupDate)}</td>
-                <td>{booking.slot}</td>
-                <td><StatusBadge status={booking.status} /></td>
-                <td>
-                  {booking.canCancel
-                    ? (
-                      <button
-                        type="button"
-                        disabled={cancellingReference === booking.reference}
-                        onClick={() => void cancelBooking(booking)}
-                      >
-                        {cancellingReference === booking.reference ? 'Cancelling…' : 'Cancel'}
-                      </button>
-                    )
-                    : booking.cancellationUnavailableMessage}
-                  {booking.canReschedule
-                    ? (
-                      <button
-                        type="button"
-                        disabled={reschedulingReference === booking.reference}
-                        onClick={() => {
-                          setReschedulingError('')
-                          setRescheduleDate('')
-                          setRescheduleSlot('')
-                          setReschedulingReference(
-                            reschedulingReference === booking.reference ? null : booking.reference,
-                          )
-                        }}
-                      >
-                        Reschedule
-                      </button>
-                    )
-                    : booking.reschedulingUnavailableMessage}
-                  {reschedulingReference === booking.reference && (
-                    <div>
-                      <label>
-                        New pickup date
-                        <input
-                          type="date"
-                          required
-                          value={rescheduleDate}
-                          onChange={(event) => setRescheduleDate(event.target.value)}
-                        />
-                      </label>
-                      <label>
-                        New time slot
-                        <select
-                          required
-                          value={rescheduleSlot}
-                          onChange={(event) => setRescheduleSlot(event.target.value)}
-                        >
-                          <option value="">Choose a time slot</option>
-                          <option value="Morning">Morning</option>
-                          <option value="Afternoon">Afternoon</option>
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        disabled={!rescheduleDate || !rescheduleSlot || isRescheduling}
-                        onClick={() => void rescheduleBooking(booking)}
-                      >
-                        {isRescheduling ? 'Rescheduling…' : 'Confirm reschedule'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isRescheduling}
-                        onClick={() => setReschedulingReference(null)}
-                      >
-                        Keep current pickup
-                      </button>
-                    </div>
-                  )}
-                </td>
+        <div className="data-table-wrap">
+          <table
+            aria-label="My bookings"
+            className="data-table data-table--stacked customer-bookings__table"
+          >
+            <colgroup>
+              <col className="customer-bookings__column--reference" />
+              <col className="customer-bookings__column--date" />
+              <col className="customer-bookings__column--slot" />
+              <col className="customer-bookings__column--status" />
+              <col className="customer-bookings__column--actions" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Reference</th>
+                <th scope="col">Pickup date</th>
+                <th scope="col">Time slot</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {bookings.map((booking) => (
+                <tr className="data-table__row" key={booking.reference}>
+                  <td data-label="Reference">{booking.reference}</td>
+                  <td data-label="Pickup date">{formatPickupDate(booking.pickupDate)}</td>
+                  <td data-label="Time slot">{booking.slot}</td>
+                  <td data-label="Status"><StatusBadge status={booking.status} /></td>
+                  <td data-label="Actions">
+                    <div className="data-table__actions">
+                      {booking.canCancel
+                        ? (
+                          <button
+                            type="button"
+                            disabled={cancellingReference === booking.reference}
+                            onClick={() => void cancelBooking(booking)}
+                          >
+                            {cancellingReference === booking.reference ? 'Cancelling…' : 'Cancel'}
+                          </button>
+                        )
+                        : <span>{booking.cancellationUnavailableMessage}</span>}
+                      {booking.canReschedule
+                        ? (
+                          <button
+                            type="button"
+                            disabled={reschedulingReference === booking.reference}
+                            onClick={() => {
+                              setReschedulingError('')
+                              setRescheduleDate('')
+                              setRescheduleSlot('')
+                              setReschedulingReference(
+                                reschedulingReference === booking.reference ? null : booking.reference,
+                              )
+                            }}
+                          >
+                            Reschedule
+                          </button>
+                        )
+                        : <span>{booking.reschedulingUnavailableMessage}</span>}
+                    </div>
+                    {reschedulingReference === booking.reference && (
+                      <div>
+                        <label>
+                          New pickup date
+                          <input
+                            type="date"
+                            required
+                            value={rescheduleDate}
+                            onChange={(event) => setRescheduleDate(event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          New time slot
+                          <select
+                            required
+                            value={rescheduleSlot}
+                            onChange={(event) => setRescheduleSlot(event.target.value)}
+                          >
+                            <option value="">Choose a time slot</option>
+                            <option value="Morning">Morning</option>
+                            <option value="Afternoon">Afternoon</option>
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          disabled={!rescheduleDate || !rescheduleSlot || isRescheduling}
+                          onClick={() => void rescheduleBooking(booking)}
+                        >
+                          {isRescheduling ? 'Rescheduling…' : 'Confirm reschedule'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isRescheduling}
+                          onClick={() => setReschedulingReference(null)}
+                        >
+                          Keep current pickup
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   )

@@ -50,6 +50,11 @@ describe('CustomerBookings', () => {
     const table = await screen.findByRole('table', { name: 'My bookings' })
     const rows = within(table).getAllByRole('row')
 
+    expect(screen.queryByRole('heading', { name: 'My bookings' })).not.toBeInTheDocument()
+    expect(table).toHaveClass('data-table', 'data-table--stacked')
+    expect(table).toHaveClass('customer-bookings__table')
+    expect(table.querySelectorAll('col')).toHaveLength(5)
+    expect(table.parentElement).toHaveClass('data-table-wrap')
     expect(rows).toHaveLength(4)
     expect(rows[0]).toHaveTextContent('Reference')
     expect(rows[0]).toHaveTextContent('Pickup date')
@@ -63,40 +68,11 @@ describe('CustomerBookings', () => {
     expect(rows[1]).toHaveTextContent('10 Dec 2026')
     expect(rows[1]).toHaveTextContent('Afternoon')
     expect(rows[1]).toHaveTextContent('Assigned')
+    const cancelButton = within(rows[1]).getByRole('button', { name: 'Cancel' })
+    const actions = cancelButton.closest('.data-table__actions')
+    expect(actions).toHaveClass('data-table__actions')
+    expect(actions).toContainElement(within(rows[1]).getByRole('button', { name: 'Reschedule' }))
     expect(fetch).toHaveBeenCalledWith('/api/bookings', { credentials: 'include' })
-  })
-
-  it('shows the latest status after refreshing the list', async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(Response.json([{
-        reference: 'KL-12345678',
-        pickupDate: '2026-12-10',
-        slot: 'Morning',
-        status: 'Assigned',
-        canCancel: true,
-        cancellationUnavailableMessage: null,
-        canReschedule: true,
-        reschedulingUnavailableMessage: null,
-      }]))
-      .mockResolvedValueOnce(Response.json([{
-        reference: 'KL-12345678',
-        pickupDate: '2026-12-10',
-        slot: 'Morning',
-        status: 'Collected',
-        canCancel: false,
-        cancellationUnavailableMessage: 'This booking cannot be cancelled.',
-        canReschedule: false,
-        reschedulingUnavailableMessage: 'This booking cannot be rescheduled.',
-      }]))
-
-    render(<CustomerBookings apiBaseUrl="" />)
-
-    expect(await screen.findByText('Assigned')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-
-    expect(await screen.findByText('Collected')).toBeInTheDocument()
-    expect(screen.queryByText('Assigned')).not.toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('shows an empty state with a link to the pickup form', async () => {

@@ -23,7 +23,8 @@ describe('AppShell', () => {
       'href',
       '#main-content',
     )
-    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument()
+    const navigation = screen.getByRole('navigation', { name: 'Primary' })
+    expect(navigation).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'My bookings' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -31,6 +32,19 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: 'New booking' })).toHaveAttribute(
       'href', '/bookings/new',
     )
+    expect(screen.getByRole('main')).toHaveClass('app-shell__main--wide')
+    const header = navigation.closest('.app-shell__header')
+    const accountMenu = header?.querySelector('.app-shell__account-menu')
+    expect(header).not.toBeNull()
+    expect(accountMenu).not.toBeNull()
+    const headerChildren = Array.from(header?.children ?? [])
+    const navigationIndex = headerChildren.indexOf(navigation)
+    const accountMenuIndex = headerChildren.findIndex((child) => child === accountMenu)
+    expect(accountMenuIndex).toBeGreaterThan(navigationIndex)
+
+    const profileTrigger = screen.getByText('Customer', { selector: 'strong' }).closest('summary')
+    profileTrigger?.focus()
+    expect(profileTrigger).toHaveFocus()
   })
 
   it('keeps role navigation within the five-item limit', () => {

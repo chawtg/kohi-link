@@ -127,7 +127,7 @@ a {
 }
 
 a:hover {
-  color: var(--color-ink);
+  color: var(--link-hover-color, var(--color-ink));
 }
 
 :focus-visible {
@@ -316,7 +316,7 @@ body:has(.public-shell) {
   position: relative;
 }
 
-.auth-brand-panel > * {
+.auth-brand-panel>* {
   position: relative;
   z-index: 1;
 }
@@ -463,7 +463,7 @@ body:has(.public-shell) {
   font-weight: 600;
 }
 
-.auth-form-panel form > button[type='submit'] {
+.auth-form-panel form>button[type='submit'] {
   justify-self: stretch;
   min-height: var(--size-input);
 }
@@ -730,6 +730,7 @@ body:has(.public-shell) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .auth-route__line,
   .auth-route__node,
   .auth-route__van,
@@ -769,6 +770,8 @@ body:has(.public-shell) {
 }
 
 .app-shell__brand {
+  --link-hover-color: var(--color-surface);
+
   align-items: center;
   color: var(--color-surface);
   display: inline-flex;
@@ -776,6 +779,10 @@ body:has(.public-shell) {
   font-weight: 750;
   min-height: var(--size-touch-target);
   text-decoration: none;
+}
+
+.app-shell__brand:focus-visible {
+  outline-color: var(--color-accent);
 }
 
 .app-shell__role {
@@ -838,6 +845,10 @@ body:has(.public-shell) {
   width: 100%;
 }
 
+.app-shell__main--wide {
+  max-width: var(--content-width-wide);
+}
+
 .app-shell__page-header {
   margin-bottom: var(--space-6);
 }
@@ -847,7 +858,7 @@ body:has(.public-shell) {
   scroll-margin-top: var(--space-6);
 }
 
-.app-content-section + .app-content-section {
+.app-content-section+.app-content-section {
   border-top: var(--border-width) solid var(--color-line);
   margin-top: var(--space-8);
   padding-top: var(--space-4);
@@ -919,11 +930,11 @@ body:has(.public-shell) {
   z-index: 20;
 }
 
-.app-shell__account-menu-panel > span:first-child {
+.app-shell__account-menu-panel>span:first-child {
   font-weight: 700;
 }
 
-.app-shell__account-menu-panel > span:nth-child(2) {
+.app-shell__account-menu-panel>span:nth-child(2) {
   color: var(--color-muted);
   font-size: var(--font-size-small);
 }
@@ -1140,7 +1151,7 @@ body:has(.public-shell) {
   color: var(--color-brand-strong);
 }
 
-.driver-route__stop > button {
+.driver-route__stop>button {
   min-height: var(--size-driver-action);
 }
 
@@ -1166,7 +1177,7 @@ body:has(.public-shell) {
   padding: var(--space-5);
 }
 
-.driver-route__address-card > svg {
+.driver-route__address-card>svg {
   color: var(--color-accent);
   flex: 0 0 auto;
   margin-top: var(--space-1);
@@ -1208,7 +1219,7 @@ body:has(.public-shell) {
 }
 
 .driver-route__access p,
-.driver-route__detail-group > p,
+.driver-route__detail-group>p,
 .driver-route__failure-details p {
   margin: 0;
 }
@@ -1257,12 +1268,12 @@ body:has(.public-shell) {
   padding: var(--space-3);
 }
 
-.driver-route__items--detailed li > span:first-child {
+.driver-route__items--detailed li>span:first-child {
   color: var(--color-muted);
   grid-column: 1 / -1;
 }
 
-.driver-route__items--detailed li > span:last-child {
+.driver-route__items--detailed li>span:last-child {
   text-align: right;
 }
 
@@ -1289,12 +1300,12 @@ body:has(.public-shell) {
   width: var(--size-driver-action);
 }
 
-.driver-route__proof-tile > span:last-child {
+.driver-route__proof-tile>span:last-child {
   display: grid;
   gap: var(--space-1);
 }
 
-.driver-route__proof-tile > span:last-child > span {
+.driver-route__proof-tile>span:last-child>span {
   color: var(--color-muted);
   font-size: var(--font-size-small);
 }
@@ -1322,15 +1333,13 @@ body:has(.public-shell) {
   gap: var(--space-2);
   grid-template-columns: minmax(0, 1fr);
   inset-inline: 0;
-  padding: var(--space-3) max(var(--space-4), env(safe-area-inset-left))
-    calc(var(--space-3) + env(safe-area-inset-bottom))
-    max(var(--space-4), env(safe-area-inset-right));
+  padding: var(--space-3) max(var(--space-4), env(safe-area-inset-left)) calc(var(--space-3) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-right));
   position: fixed;
   bottom: 0;
   z-index: 6;
 }
 
-.driver-route__action-bar > * {
+.driver-route__action-bar>* {
   min-height: var(--size-driver-action);
   width: 100%;
 }
@@ -1360,8 +1369,7 @@ body:has(.public-shell) {
   max-height: calc(100dvh - var(--space-8));
   max-width: none;
   overflow-y: auto;
-  padding: var(--space-6) max(var(--space-4), env(safe-area-inset-left))
-    calc(var(--space-4) + env(safe-area-inset-bottom));
+  padding: var(--space-6) max(var(--space-4), env(safe-area-inset-left)) calc(var(--space-4) + env(safe-area-inset-bottom));
   top: auto;
   transform: none;
   width: 100%;
@@ -1437,7 +1445,7 @@ body:has(.public-shell) {
   padding: var(--space-4);
 }
 
-.coordinator-dashboard__route > header {
+.coordinator-dashboard__route>header {
   align-items: flex-start;
   display: flex;
   flex-wrap: wrap;
@@ -1486,7 +1494,7 @@ body:has(.public-shell) {
   padding-block: var(--space-3);
 }
 
-.coordinator-dashboard__pickup > div {
+.coordinator-dashboard__pickup>div {
   display: grid;
 }
 
@@ -2186,6 +2194,28 @@ time {
   border-collapse: collapse;
   display: table;
   overflow: visible;
+  width: 100%;
+}
+
+.customer-bookings__table {
+  table-layout: fixed;
+}
+
+.customer-bookings__column--reference {
+  width: 8rem;
+}
+
+.customer-bookings__column--date {
+  width: 8rem;
+}
+
+.customer-bookings__column--slot,
+.customer-bookings__column--status {
+  width: 8rem;
+}
+
+.customer-bookings__column--actions {
+  width: 35.875rem;
 }
 
 .data-table tbody tr:last-child td {
@@ -2228,6 +2258,7 @@ time {
 }
 
 @media (max-width: 47.99rem) {
+
   .data-table--stacked,
   .data-table--stacked tbody,
   .data-table--stacked tr,
@@ -2531,12 +2562,12 @@ time {
   padding-bottom: var(--space-3);
 }
 
-.routes__stop > p:not(:first-child) {
+.routes__stop>p:not(:first-child) {
   color: var(--color-muted);
   font-size: var(--font-size-small);
 }
 
-.routes__stop > p.long-wait {
+.routes__stop>p.long-wait {
   color: var(--color-warning);
 }
 
@@ -2594,7 +2625,7 @@ time {
   margin: 0;
 }
 
-.routes__changes > label {
+.routes__changes>label {
   display: grid;
   gap: var(--space-1);
 }
@@ -2779,6 +2810,7 @@ time {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .ui-skeleton,
   .requests__panel,
   .requests__panel-body section,
