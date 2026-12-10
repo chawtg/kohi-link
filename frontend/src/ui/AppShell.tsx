@@ -142,6 +142,10 @@ export default function AppShell({
     setCoordinatorMenuOpen(false)
   }
 
+  const mainClassName = role === 'Customer' && activePath === '/bookings'
+    ? 'app-shell__main app-shell__main--wide'
+    : 'app-shell__main'
+
   return (
     <>
       <SkipLink />
@@ -166,6 +170,24 @@ export default function AppShell({
             KohiLink
           </a>
           <span className="app-shell__role">{role}</span>
+          {role === 'Coordinator' && (
+            <button
+              aria-controls="coordinator-navigation"
+              aria-expanded={coordinatorMenuOpen}
+              className="app-shell__menu-toggle"
+              type="button"
+              onClick={() => setCoordinatorMenuOpen((open) => !open)}
+            >
+              {coordinatorMenuOpen ? 'Close menu' : 'Menu'}
+            </button>
+          )}
+          {role !== 'Coordinator' && (
+            <RoleNavigation
+              role={role}
+              activePath={activePath}
+              onNavigate={navigate}
+            />
+          )}
           <details className="app-shell__account-menu">
             <summary>
               <Avatar name={accountName || role} size="small" />
@@ -187,24 +209,6 @@ export default function AppShell({
               </button>
             </div>
           </details>
-          {role === 'Coordinator' && (
-            <button
-              aria-controls="coordinator-navigation"
-              aria-expanded={coordinatorMenuOpen}
-              className="app-shell__menu-toggle"
-              type="button"
-              onClick={() => setCoordinatorMenuOpen((open) => !open)}
-            >
-              {coordinatorMenuOpen ? 'Close menu' : 'Menu'}
-            </button>
-          )}
-          {role !== 'Coordinator' && (
-            <RoleNavigation
-              role={role}
-              activePath={activePath}
-              onNavigate={navigate}
-            />
-          )}
         </header>
 
         {role === 'Coordinator' && (
@@ -221,7 +225,7 @@ export default function AppShell({
           </aside>
         )}
 
-        <main className="app-shell__main" id="main-content">
+        <main className={mainClassName} id="main-content">
           <PageHeader title={pageTitle} />
           {children}
           {showAccountPage && (
