@@ -163,15 +163,51 @@ public sealed class EfManualRouteStore(KohiLinkIdentityDbContext dbContext) : IM
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            await dbContext.RouteStops
+            var orderedStops = route.Stops.OrderBy(stop => stop.SequenceNumber).ToArray();
+            var currentSequences = await dbContext.RouteStops
+                .Where(stop => stop.RouteId == route.Id)
+                .Select(stop => stop.SequenceNumber)
+                .ToArrayAsync(cancellationToken);
+            if (currentSequences.Length != orderedStops.Length)
+            {
+                throw new DbUpdateConcurrencyException(
+                    "This route was changed by someone else. Reload and try again.");
+            }
+
+            var sequenceOffset = checked(
+                Math.Max(currentSequences.Max(), orderedStops.Length)
+                - currentSequences.Min()
+                + 1);
+            var stopsMovedToTemporarySequences = await dbContext.RouteStops
                 .Where(stop => stop.RouteId == route.Id)
                 .ExecuteUpdateAsync(
                     updates => updates.SetProperty(
                         stop => stop.SequenceNumber,
-                        stop => -stop.SequenceNumber),
+                        stop => stop.SequenceNumber + sequenceOffset),
                     cancellationToken);
-            dbContext.Routes.Update(route);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            if (stopsMovedToTemporarySequences != orderedStops.Length)
+            {
+                throw new DbUpdateConcurrencyException(
+                    "This route was changed by someone else. Reload and try again.");
+            }
+
+            foreach (var stop in orderedStops)
+            {
+                var updatedStops = await dbContext.RouteStops
+                    .Where(existing => existing.RouteId == route.Id
+                        && existing.BookingId == stop.BookingId)
+                    .ExecuteUpdateAsync(
+                        updates => updates.SetProperty(
+                            existing => existing.SequenceNumber,
+                            stop.SequenceNumber),
+                        cancellationToken);
+                if (updatedStops != 1)
+                {
+                    throw new DbUpdateConcurrencyException(
+                        "This route was changed by someone else. Reload and try again.");
+                }
+            }
+
             await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException exception)
